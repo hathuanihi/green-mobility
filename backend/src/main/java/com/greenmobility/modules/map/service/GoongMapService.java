@@ -8,12 +8,14 @@ import com.greenmobility.modules.map.dto.MapConfigDto;
 import com.greenmobility.modules.map.dto.PlacePredictionDto;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
+import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -44,6 +46,7 @@ public class GoongMapService {
                 new RestTemplateBuilder(), new ObjectMapper());
     }
 
+    @Autowired
     public GoongMapService(
             @Value("${green-mobility.map.goong.api-key:}") String apiKey,
             @Value("${green-mobility.map.goong.maptiles-key:}") String maptilesKey,
@@ -134,7 +137,7 @@ public class GoongMapService {
                 String locationParam = (lat != null && lng != null) ? String.format("&location=%f,%f", lat, lng) : "";
                 String url = String.format("%s/Place/AutoComplete?input=%s%s&api_key=%s", baseUrl, encodedInput, locationParam, apiKey);
 
-                ResponseEntity<String> response = restTemplate.getForEntity(url, String.class);
+                ResponseEntity<String> response = restTemplate.getForEntity(URI.create(url), String.class);
                 if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
                     JsonNode root = objectMapper.readTree(response.getBody());
                     JsonNode predictions = root.path("predictions");
@@ -172,7 +175,7 @@ public class GoongMapService {
             try {
                 String encoded = URLEncoder.encode(address.trim(), StandardCharsets.UTF_8);
                 String url = String.format("%s/geocode?address=%s&api_key=%s", baseUrl, encoded, apiKey);
-                ResponseEntity<String> response = restTemplate.getForEntity(url, String.class);
+                ResponseEntity<String> response = restTemplate.getForEntity(URI.create(url), String.class);
                 if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
                     JsonNode root = objectMapper.readTree(response.getBody());
                     JsonNode results = root.path("results");
