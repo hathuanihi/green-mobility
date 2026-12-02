@@ -70,6 +70,7 @@ export default function LiveDispatchMap({ trips, onSelectTrip }: LiveDispatchMap
 
     let map: maplibregl.Map;
     try {
+      maplibregl.setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
       map = new maplibregl.Map({
         container: mapContainerRef.current,
         style: GOONG_DARK_STYLE,

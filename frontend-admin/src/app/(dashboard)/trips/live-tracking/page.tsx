@@ -150,6 +150,7 @@ export default function LiveTrackingPage() {
     }
 
     try {
+      maplibregl.setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
       const map = new maplibregl.Map({
         container: mapContainerRef.current,
         style: GOONG_DARK_STYLE,
