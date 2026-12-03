@@ -23,28 +23,30 @@ interface Message {
   role: "user" | "model";
   content: string;
   timestamp: string;
+  model?: string;
+  groundedLiveData?: boolean;
 }
 
 const SUGGESTED_PROMPTS = [
   {
-    title: "Hiệu suất Đội xe VinFast",
-    prompt: "Phân tích hiệu suất năng lượng và tình trạng pin của các xe điện VinFast Feliz S và VF e34 hiện tại.",
-    icon: Zap,
+    title: "Thống kê Tài chính Hôm nay",
+    prompt: "Xin chào, hãy thống kê chi tiết tài chính, doanh thu GMV, hoa hồng 20% và số chuyến hoàn thành hôm nay.",
+    icon: Sparkles,
   },
   {
     title: "Cảnh báo Gian lận GPS",
-    prompt: "Đánh giá mức độ rủi ro của các cảnh báo GPS Mocking và tốc độ bất thường vừa được hệ thống ghi nhận.",
+    prompt: "Phân tích danh sách cảnh báo gian lận GPS và tốc độ bất thường hiện có trên hệ thống, đề xuất tài xế cần xử lý ưu tiên.",
     icon: ShieldCheck,
   },
   {
     title: "Chuẩn Giảm Phát thải IPCC",
-    prompt: "Giải thích chi tiết công thức tính lượng CO2 giảm trừ khi khách hàng chuyển từ xe xăng sang xe máy điện Feliz S.",
+    prompt: "Đối chiếu bảng hệ số phát thải IPCC hiện hành trên hệ thống và tổng lượng CO2 đã cắt giảm thực tế.",
     icon: TrendingDown,
   },
   {
-    title: "Điều phối Giờ Cao điểm",
-    prompt: "Đưa ra khuyến nghị phân bổ vùng tìm kiếm tài xế (Geohash Level 7) để tối ưu thời gian đón khách và tiết kiệm pin.",
-    icon: Layers,
+    title: "Hiệu suất Đội xe & Điều phối",
+    prompt: "Đánh giá tình trạng đội xe thuần điện, tỷ lệ kiểm định an toàn và số tài xế đang trực tuyến hiện tại.",
+    icon: Zap,
   },
 ];
 
@@ -54,7 +56,7 @@ export default function AiCopilotPage() {
       id: "welcome",
       role: "model",
       content:
-        "Xin chào! Tôi là **Green Mobility AI Copilot** (tích hợp Google Gemini 3.1 Flash). Tôi có thể hỗ trợ bạn giám sát điều phối đội xe thuần điện, phân tích cảnh báo gian lận GPS và đo đạc định lượng tín chỉ Carbon thời gian thực. Hãy chọn câu hỏi nhanh bên dưới hoặc nhập yêu cầu điều hành của bạn!",
+        "Xin chào! Tôi là **Green Mobility AI Copilot** (kết nối **Google Gemini 2.5 Flash** + **Dữ liệu Vận hành Thời gian thực**). Tôi có thể thống kê tài chính/doanh thu hôm nay, phân tích cảnh báo gian lận GPS, đối chiếu ma trận Carbon IPCC và theo dõi đội xe điện từ dữ liệu thật của hệ thống. Hãy chọn câu hỏi nhanh bên dưới hoặc nhập yêu cầu của bạn!",
       timestamp: new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }),
     },
   ]);
@@ -87,14 +89,21 @@ export default function AiCopilotPage() {
     setIsLoading(true);
 
     try {
+      const token =
+        typeof window !== "undefined" ? localStorage.getItem("gm_admin_token") : null;
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+
       const response = await fetch("/api/ai-copilot/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({
-          messages: [...messages, userMessage].map((m) => ({
-            role: m.role,
-            content: m.content,
-          })),
+          messages: [...messages, userMessage]
+            .filter((m) => m.id !== "welcome")
+            .map((m) => ({
+              role: m.role,
+              content: m.content,
+            })),
         }),
       });
 
@@ -106,6 +115,8 @@ export default function AiCopilotPage() {
           role: "model",
           content: data.reply,
           timestamp: new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }),
+          model: data.model,
+          groundedLiveData: data.groundedLiveData,
         };
         setMessages((prev) => [...prev, aiMessage]);
       } else {
@@ -158,7 +169,7 @@ export default function AiCopilotPage() {
               </h1>
               <span className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                Gemini 3.1 Flash
+                Gemini 2.5 Flash • Live Data
               </span>
             </div>
             <p className="text-xs text-slate-400 mt-0.5">
@@ -324,7 +335,15 @@ export default function AiCopilotPage() {
                       : "border-slate-800/80 text-slate-400 justify-between"
                   }`}
                 >
-                  <span>{m.timestamp}</span>
+                  <div className="flex items-center gap-2">
+                    <span>{m.timestamp}</span>
+                    {!isUser && m.model && (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-800/80 border border-slate-700/60 text-[10px] font-mono text-emerald-300/90">
+                        {m.model === "local-live-analytics" ? "Local Live Analytics" : m.model}
+                        {m.groundedLiveData ? " • Live DB" : ""}
+                      </span>
+                    )}
+                  </div>
 
                   {!isUser && (
                     <button

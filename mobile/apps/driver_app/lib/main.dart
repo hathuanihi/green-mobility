@@ -62,7 +62,7 @@ class GreenMobilityDriverApp extends StatelessWidget {
           if (state is Authenticated) {
             return const DriverShellScreen();
           }
-          if (state is AuthInitial || state is AuthLoading) {
+          if (state is AuthInitial) {
             return const Scaffold(
               backgroundColor: GreenColors.backgroundDark,
               body: Center(

@@ -409,14 +409,14 @@ class UserCarbonSummaryModel {
 
   factory UserCarbonSummaryModel.fromJson(Map<String, dynamic> json) {
     return UserCarbonSummaryModel(
-      totalTrips: _toInt(json['totalTrips']),
+      totalTrips: _toInt(json['totalGreenTrips'] ?? json['totalTrips']),
       totalDistanceKm: _toDouble(json['totalDistanceKm']),
       totalCo2SavedGrams: _toDouble(json['totalCo2SavedGrams']),
       totalCo2SavedKg: _toDouble(json['totalCo2SavedKg']),
-      totalCarbonCredits: _toDouble(json['totalCarbonCredits']),
-      totalLoyaltyPoints: _toInt(json['totalLoyaltyPoints']),
-      treeDaysEquiv: _toDouble(json['treeDaysEquiv']),
-      ledHoursEquiv: _toDouble(json['ledHoursEquiv']),
+      totalCarbonCredits: _toDouble(json['personalCarbonCredits'] ?? json['totalCarbonCredits']),
+      totalLoyaltyPoints: _toInt(json['totalEcoPoints'] ?? json['totalLoyaltyPoints']),
+      treeDaysEquiv: _toDouble(json['equivalentTreeDays'] ?? json['treeDaysEquiv']),
+      ledHoursEquiv: _toDouble(json['equivalentLedHours'] ?? json['ledHoursEquiv']),
     );
   }
 }

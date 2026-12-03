@@ -22,6 +22,12 @@ import {
   ExternalLink,
   ChevronRight,
   Flame,
+  Lock,
+  Unlock,
+  Snowflake,
+  PowerOff,
+  BellRing,
+  ShieldBan,
 } from "lucide-react";
 
 export default function FraudMonitorPage() {
@@ -35,7 +41,18 @@ export default function FraudMonitorPage() {
   const [typeFilter, setTypeFilter] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedAlert, setSelectedAlert] = useState<FraudAlert | null>(null);
+  const [enforceReason, setEnforceReason] = useState<string>("");
   const [isUpdating, setIsUpdating] = useState(false);
+
+  const openAlertModal = (alert: FraudAlert) => {
+    setSelectedAlert(alert);
+    const defaultReasons: Record<string, string> = {
+      GPS_SPOOFING: "Phát hiện giả lập vị trí GPS (Mock Location / nhảy cóc tọa độ) bất thường.",
+      HIGH_SPEED_ANOMALY: "Vi phạm tốc độ an toàn vượt ngưỡng 120 km/h.",
+      BATTERY_DRAIN_MISMATCH: "Lệch tiêu hao pin so với quãng đường (nghi vấn cày điểm Carbon).",
+    };
+    setEnforceReason(defaultReasons[alert.alertType] || "Vi phạm chính sách an toàn và chống gian lận.");
+  };
 
   const fetchData = async () => {
     setIsLoading(true);
@@ -89,19 +106,47 @@ export default function FraudMonitorPage() {
     }
   };
 
-  const handleWalletFreeze = async (userId: string, freeze: boolean) => {
+  const handleEnforceAction = async (
+    alert: FraudAlert,
+    action:
+      | "WARN_DRIVER"
+      | "FORCE_OFFLINE"
+      | "FREEZE_WALLET"
+      | "UNFREEZE_WALLET"
+      | "LOCK_ACCOUNT"
+      | "UNLOCK_ACCOUNT"
+      | "LOCK_AND_FREEZE",
+    markResolved = false
+  ) => {
     if (isReadOnly) return;
     try {
       setIsUpdating(true);
-      await apiClient.post(`/admin/ledger/users/${userId}/${freeze ? "freeze" : "unfreeze"}`, {
-        reason: freeze ? "Đóng băng ví Carbon do cảnh báo gian lận GPS/Pin" : "Mở khóa ví Carbon sau kiểm tra",
-      });
-      showToast(
-        freeze ? "Đã ĐÓNG BĂNG Ví Carbon & Điểm Xanh của tài khoản!" : "Đã MỞ KHÓA Ví Carbon!",
-        freeze ? "warning" : "success"
+      const res = await apiClient.post<ApiResponse<FraudAlert>>(
+        `/admin/fraud/alerts/${alert.id}/enforce`,
+        {
+          action,
+          reason: enforceReason.trim() || undefined,
+          markResolved,
+        }
       );
+      if (res.data.success) {
+        const updated = res.data.data;
+        const isDestructive =
+          action === "LOCK_ACCOUNT" ||
+          action === "LOCK_AND_FREEZE" ||
+          action === "FREEZE_WALLET" ||
+          action === "FORCE_OFFLINE";
+        showToast(res.data.message || "Thực thi xử lý thành công!", isDestructive ? "warning" : "success");
+        await fetchData();
+        if (updated) {
+          setSelectedAlert(updated);
+        }
+      }
     } catch (err: any) {
-      showToast("Lỗi thao tác ví Carbon: " + (err.response?.data?.message || err.message), "error");
+      showToast(
+        "Lỗi thực thi chế tài: " + (err.response?.data?.message || err.message),
+        "error"
+      );
     } finally {
       setIsUpdating(false);
     }
@@ -354,6 +399,23 @@ export default function FraudMonitorPage() {
                             {a.vehiclePlate}
                           </span>
                         )}
+                        <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                          {a.driverAccountStatus === "SUSPENDED" && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                              <Lock className="w-2.5 h-2.5" /> Đã khóa TK
+                            </span>
+                          )}
+                          {a.carbonWalletFrozen && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                              <Snowflake className="w-2.5 h-2.5" /> Ví đóng băng
+                            </span>
+                          )}
+                          {a.driverShiftActive && a.driverAccountStatus !== "SUSPENDED" && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" /> Đang bật ca
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       <td className="px-6 py-4 max-w-xs">
@@ -402,10 +464,10 @@ export default function FraudMonitorPage() {
                       <td className="px-6 py-4 text-right">
                         <div className="flex items-center justify-end gap-2">
                           <button
-                            onClick={() => setSelectedAlert(a)}
+                            onClick={() => openAlertModal(a)}
                             className="px-3 py-1.5 text-xs font-medium text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg border border-slate-700 transition"
                           >
-                            Chi tiết
+                            Xử lý / Chế tài
                           </button>
 
                           {isPending && !isReadOnly && (
@@ -428,10 +490,10 @@ export default function FraudMonitorPage() {
         </div>
       </div>
 
-      {/* Alert Detail Modal */}
+      {/* Alert Detail & Driver Enforcement Modal */}
       {selectedAlert && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg p-6 space-y-6 shadow-2xl animate-in zoom-in-95 duration-200">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl animate-in zoom-in-95 duration-200">
             <div className="flex items-center justify-between border-b border-slate-800 pb-4">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400">
@@ -441,7 +503,7 @@ export default function FraudMonitorPage() {
                   <h3 className="font-bold text-lg text-white">
                     {getAlertTitle(selectedAlert.alertType)}
                   </h3>
-                  <p className="text-xs text-slate-400">ID: {selectedAlert.id}</p>
+                  <p className="text-xs text-slate-400 font-mono">ID: {selectedAlert.id}</p>
                 </div>
               </div>
               <button
@@ -453,20 +515,57 @@ export default function FraudMonitorPage() {
             </div>
 
             <div className="space-y-4 text-sm">
-              <div className="bg-slate-800/40 p-4 rounded-xl border border-slate-800">
-                <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                  Bằng chứng vi phạm thuật toán
-                </span>
-                <div className="mt-2 text-slate-200 leading-relaxed text-sm bg-slate-950 p-3 rounded-lg font-mono text-xs border border-slate-800">
-                  {selectedAlert.details}
+              {/* Driver Live Enforcement Status */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="bg-slate-800/40 p-3 rounded-xl border border-slate-800">
+                  <span className="text-[11px] text-slate-400">Tài khoản tài xế</span>
+                  <div className="mt-1 flex items-center gap-1.5 font-semibold">
+                    {selectedAlert.driverAccountStatus === "SUSPENDED" ? (
+                      <span className="text-rose-400 flex items-center gap-1">
+                        <Lock className="w-3.5 h-3.5" /> ĐÃ KHÓA (SUSPENDED)
+                      </span>
+                    ) : (
+                      <span className="text-emerald-400 flex items-center gap-1">
+                        <CheckCircle className="w-3.5 h-3.5" /> Đang hoạt động
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="bg-slate-800/40 p-3 rounded-xl border border-slate-800">
+                  <span className="text-[11px] text-slate-400">Ca làm việc</span>
+                  <div className="mt-1 font-semibold">
+                    {selectedAlert.driverShiftActive ? (
+                      <span className="text-emerald-400">● Đang trực tuyến</span>
+                    ) : (
+                      <span className="text-slate-400">○ Ngoại tuyến (Offline)</span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="bg-slate-800/40 p-3 rounded-xl border border-slate-800">
+                  <span className="text-[11px] text-slate-400">Ví Carbon & Điểm Xanh</span>
+                  <div className="mt-1 font-semibold">
+                    {selectedAlert.carbonWalletFrozen ? (
+                      <span className="text-amber-300 flex items-center gap-1">
+                        <Snowflake className="w-3.5 h-3.5" /> ĐANG ĐÓNG BĂNG
+                      </span>
+                    ) : (
+                      <span className="text-emerald-400">Hoạt động bình thường</span>
+                    )}
+                  </div>
                 </div>
               </div>
 
+              {/* Driver & Risk Info */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="bg-slate-800/40 p-3 rounded-xl border border-slate-800">
                   <span className="text-xs text-slate-400">Tài xế vi phạm</span>
                   <p className="font-semibold text-white mt-1">{selectedAlert.driverName}</p>
-                  <p className="text-xs text-slate-400">{selectedAlert.driverPhone}</p>
+                  <p className="text-xs text-slate-400">
+                    {selectedAlert.driverPhone}
+                    {selectedAlert.vehiclePlate && selectedAlert.vehiclePlate !== "-" ? ` • ${selectedAlert.vehiclePlate}` : ""}
+                  </p>
                 </div>
 
                 <div className="bg-slate-800/40 p-3 rounded-xl border border-slate-800">
@@ -474,9 +573,115 @@ export default function FraudMonitorPage() {
                   <p className="text-xl font-bold text-rose-400 mt-1">{selectedAlert.riskScore}%</p>
                 </div>
               </div>
+
+              {/* Evidence JSONB */}
+              <div className="bg-slate-800/40 p-4 rounded-xl border border-slate-800">
+                <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                  Bằng chứng vi phạm thuật toán (JSONB)
+                </span>
+                <div className="mt-2 text-slate-200 leading-relaxed bg-slate-950 p-3 rounded-lg font-mono text-xs border border-slate-800 break-all">
+                  {selectedAlert.details}
+                </div>
+              </div>
+
+              {/* Enforcement Controls */}
+              {!isReadOnly && selectedAlert.driverId && (
+                <div className="bg-slate-950/60 p-4 rounded-xl border border-rose-500/20 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-rose-300 uppercase tracking-wider flex items-center gap-1.5">
+                      <ShieldBan className="w-4 h-4" />
+                      Chế tài xử lý tài xế (Áp dụng tức thì & ghi Audit Log)
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">
+                      Lý do xử lý / Thông báo gửi tới ứng dụng Tài xế
+                    </label>
+                    <input
+                      type="text"
+                      value={enforceReason}
+                      onChange={(e) => setEnforceReason(e.target.value)}
+                      placeholder="Nhập lý do cảnh cáo / đình chỉ / khóa tài khoản..."
+                      className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-rose-500"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <button
+                      onClick={() => handleEnforceAction(selectedAlert, "WARN_DRIVER")}
+                      disabled={isUpdating}
+                      className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 rounded-xl transition disabled:opacity-50"
+                    >
+                      <BellRing className="w-3.5 h-3.5" />
+                      Gửi cảnh cáo
+                    </button>
+
+                    <button
+                      onClick={() => handleEnforceAction(selectedAlert, "FORCE_OFFLINE")}
+                      disabled={isUpdating || !selectedAlert.driverShiftActive}
+                      className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold bg-orange-500/15 hover:bg-orange-500/25 text-orange-300 border border-orange-500/30 rounded-xl transition disabled:opacity-40"
+                    >
+                      <PowerOff className="w-3.5 h-3.5" />
+                      Đình chỉ ca
+                    </button>
+
+                    {selectedAlert.carbonWalletFrozen ? (
+                      <button
+                        onClick={() => handleEnforceAction(selectedAlert, "UNFREEZE_WALLET")}
+                        disabled={isUpdating}
+                        className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 rounded-xl transition disabled:opacity-50"
+                      >
+                        <Unlock className="w-3.5 h-3.5" />
+                        Mở khóa Ví
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => handleEnforceAction(selectedAlert, "FREEZE_WALLET")}
+                        disabled={isUpdating}
+                        className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 rounded-xl transition disabled:opacity-50"
+                      >
+                        <Snowflake className="w-3.5 h-3.5" />
+                        Đóng băng Ví
+                      </button>
+                    )}
+
+                    {selectedAlert.driverAccountStatus === "SUSPENDED" ? (
+                      <button
+                        onClick={() => handleEnforceAction(selectedAlert, "UNLOCK_ACCOUNT")}
+                        disabled={isUpdating}
+                        className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 rounded-xl transition disabled:opacity-50"
+                      >
+                        <Unlock className="w-3.5 h-3.5" />
+                        Mở khóa TK
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => handleEnforceAction(selectedAlert, "LOCK_ACCOUNT")}
+                        disabled={isUpdating}
+                        className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 rounded-xl transition disabled:opacity-50"
+                      >
+                        <Lock className="w-3.5 h-3.5" />
+                        Khóa tài khoản
+                      </button>
+                    )}
+                  </div>
+
+                  {selectedAlert.driverAccountStatus !== "SUSPENDED" && (
+                    <button
+                      onClick={() => handleEnforceAction(selectedAlert, "LOCK_AND_FREEZE", true)}
+                      disabled={isUpdating}
+                      className="w-full flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white rounded-xl shadow-lg shadow-rose-950/50 transition disabled:opacity-50"
+                    >
+                      <ShieldBan className="w-4 h-4" />
+                      Xử lý nghiêm 1 chạm: Khóa Tài Khoản + Đóng Băng Ví Carbon + Đình Chỉ Ca &amp; Đóng Cảnh Báo
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
-            <div className="flex items-center justify-between pt-4 border-t border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-slate-800">
               <button
                 onClick={() => setSelectedAlert(null)}
                 className="px-4 py-2 text-sm font-medium text-slate-300 hover:text-white bg-slate-800 rounded-xl"
@@ -484,48 +689,24 @@ export default function FraudMonitorPage() {
                 Đóng
               </button>
 
-              <div className="flex flex-wrap items-center gap-2">
-                {!isReadOnly && (selectedAlert.driverUserId || selectedAlert.customerId) && (
-                  <>
-                    <button
-                      onClick={() =>
-                        handleWalletFreeze((selectedAlert.driverUserId || selectedAlert.customerId)!, true)
-                      }
-                      disabled={isUpdating}
-                      className="px-3 py-2 text-xs font-semibold bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 rounded-xl transition"
-                    >
-                      Đóng băng Ví Carbon
-                    </button>
-                    <button
-                      onClick={() =>
-                        handleWalletFreeze((selectedAlert.driverUserId || selectedAlert.customerId)!, false)
-                      }
-                      disabled={isUpdating}
-                      className="px-3 py-2 text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl transition"
-                    >
-                      Mở khóa Ví
-                    </button>
-                  </>
-                )}
-                {!isReadOnly && (
-                  <>
-                    <button
-                      onClick={() => handleResolveAlert(selectedAlert.id, "DISMISSED")}
-                      disabled={isUpdating}
-                      className="px-4 py-2 text-sm font-medium text-slate-400 hover:text-slate-200 bg-slate-800 hover:bg-slate-700 rounded-xl transition"
-                    >
-                      Bỏ qua
-                    </button>
-                    <button
-                      onClick={() => handleResolveAlert(selectedAlert.id, "RESOLVED")}
-                      disabled={isUpdating}
-                      className="px-4 py-2 text-sm font-semibold bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl transition"
-                    >
-                      Xác nhận xử lý cảnh báo
-                    </button>
-                  </>
-                )}
-              </div>
+              {!isReadOnly && (
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => handleResolveAlert(selectedAlert.id, "DISMISSED")}
+                    disabled={isUpdating}
+                    className="px-4 py-2 text-sm font-medium text-slate-400 hover:text-slate-200 bg-slate-800 hover:bg-slate-700 rounded-xl transition"
+                  >
+                    Bỏ qua (Cảnh báo giả)
+                  </button>
+                  <button
+                    onClick={() => handleResolveAlert(selectedAlert.id, "RESOLVED")}
+                    disabled={isUpdating}
+                    className="px-4 py-2 text-sm font-semibold bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl transition"
+                  >
+                    Xác nhận xử lý cảnh báo
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>

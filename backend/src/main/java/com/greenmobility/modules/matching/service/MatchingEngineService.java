@@ -86,6 +86,16 @@ public class MatchingEngineService {
         log.info("Starting matching engine workflow for tripId: {}", tripId);
 
         Optional<Trip> tripOpt = tripRepository.findById(tripId);
+        // Retry ngắn phòng trường hợp transaction commit trễ vài mili-giây
+        for (int attempt = 1; attempt <= 3 && tripOpt.isEmpty(); attempt++) {
+            try {
+                Thread.sleep(100L * attempt);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+            tripOpt = tripRepository.findById(tripId);
+        }
         if (tripOpt.isEmpty()) {
             log.error("Trip not found for matching: {}", tripId);
             return;

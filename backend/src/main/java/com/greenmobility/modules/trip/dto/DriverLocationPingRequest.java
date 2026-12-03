@@ -25,6 +25,8 @@ public class DriverLocationPingRequest {
     @Max(value = 100, message = "Phần trăm pin tối đa là 100%")
     private Integer batteryPercent = 100;
 
+    private Boolean isMockLocation = false;
+
     public DriverLocationPingRequest() {}
 
     public Double getLat() {
@@ -65,5 +67,13 @@ public class DriverLocationPingRequest {
 
     public void setBatteryPercent(Integer batteryPercent) {
         this.batteryPercent = batteryPercent;
+    }
+
+    public Boolean getIsMockLocation() {
+        return isMockLocation;
+    }
+
+    public void setIsMockLocation(Boolean mockLocation) {
+        isMockLocation = mockLocation;
     }
 }

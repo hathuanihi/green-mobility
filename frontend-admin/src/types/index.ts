@@ -87,6 +87,7 @@ export interface AuthResponseData {
   fullName: string;
   role: UserRole;
   token: string;
+  refreshToken?: string;
   expiresIn: number;
   kycStatus?: string;
 }
@@ -160,6 +161,24 @@ export interface TripTrackingInfo {
   lastPingEpoch?: number;
 }
 
+export interface TripSimulationStatus {
+  tripId: string;
+  phase: "DRIVER_ARRIVING" | "IN_TRIP" | "NONE";
+  status: "IDLE" | "PAUSED" | "RUNNING" | "ARRIVED_DESTINATION";
+  progress: number;
+  elapsedDemoSeconds: number;
+  totalDemoSeconds: number;
+  totalRealDurationSeconds: number;
+  remainingEtaSeconds: number;
+  remainingDistanceM: number;
+  driverLat?: number;
+  driverLng?: number;
+  customerLat?: number;
+  customerLng?: number;
+  targetLat?: number;
+  targetLng?: number;
+}
+
 export interface LiveTripDto {
   tripId: string;
   tripCode: string;
@@ -173,6 +192,8 @@ export interface LiveTripDto {
   dropoffLng: number;
   customerName?: string;
   customerPhone?: string;
+  customerLat?: number;
+  customerLng?: number;
   driver?: TripDriverSummary;
   driverLat?: number;
   driverLng?: number;
@@ -184,6 +205,7 @@ export interface LiveTripDto {
   phase?: string;
   routePolyline?: string;
   lastPingEpoch?: number;
+  simulation?: TripSimulationStatus;
   requestedAt: string;
   matchedAt?: string;
   estimatedDistanceKm?: number;
@@ -264,6 +286,9 @@ export interface FraudAlert {
   driverName?: string;
   driverPhone?: string;
   vehiclePlate?: string;
+  driverAccountStatus?: "ACTIVE" | "SUSPENDED" | "PENDING_KYC" | string;
+  driverShiftActive?: boolean;
+  carbonWalletFrozen?: boolean;
   alertType: string;
   riskScore: number;
   details: string;

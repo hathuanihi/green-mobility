@@ -26,9 +26,10 @@ public class TripTrackingRedisService {
 
     private static final String TRACKING_KEY_PREFIX = "trip:tracking:";
     private static final String DRIVER_LOCATION_KEY_PREFIX = "driver:location:latest:";
+    private static final String CUSTOMER_LOCATION_KEY_PREFIX = "customer:location:latest:";
     private static final String ROUTE_KEY_PREFIX = "trip:route:";
     private static final Duration TRACKING_TTL = Duration.ofHours(2);
-    private static final Duration DRIVER_LOCATION_TTL = Duration.ofMinutes(5);
+    private static final Duration DRIVER_LOCATION_TTL = Duration.ofHours(2);
 
     private final StringRedisTemplate redisTemplate;
 
@@ -80,16 +81,50 @@ public class TripTrackingRedisService {
         redisTemplate.opsForHash().putAll(trackingKey, updates);
 
         // Update driver latest location hash
+        saveDriverLatestLocation(driverId, lat, lng, bearing, speedKmh, batteryPercent);
+    }
+
+    /**
+     * Save driver's latest known location (used by Swagger manual location update & trip simulation).
+     */
+    public void saveDriverLatestLocation(UUID driverId, double lat, double lng,
+                                         Double bearing, Double speedKmh, Integer batteryPercent) {
+        if (driverId == null) return;
         String driverKey = DRIVER_LOCATION_KEY_PREFIX + driverId;
         Map<String, String> driverFields = new HashMap<>();
         driverFields.put("lat", String.valueOf(lat));
         driverFields.put("lng", String.valueOf(lng));
         if (bearing != null) driverFields.put("bearing", String.valueOf(bearing));
         if (speedKmh != null) driverFields.put("speed", String.valueOf(speedKmh));
+        if (batteryPercent != null) driverFields.put("batteryPercent", String.valueOf(batteryPercent));
         driverFields.put("updatedAt", String.valueOf(System.currentTimeMillis()));
 
         redisTemplate.opsForHash().putAll(driverKey, driverFields);
         redisTemplate.expire(driverKey, DRIVER_LOCATION_TTL);
+    }
+
+    /**
+     * Save customer's latest synchronized location (set via Swagger or updated during IN_TRIP).
+     * Shared across iPhone Simulator and physical iPhone for consistent demo coordinates.
+     */
+    public void saveCustomerLatestLocation(UUID customerId, double lat, double lng) {
+        if (customerId == null) return;
+        String key = CUSTOMER_LOCATION_KEY_PREFIX + customerId;
+        Map<String, String> fields = new HashMap<>();
+        fields.put("lat", String.valueOf(lat));
+        fields.put("lng", String.valueOf(lng));
+        fields.put("updatedAt", String.valueOf(System.currentTimeMillis()));
+        redisTemplate.opsForHash().putAll(key, fields);
+        redisTemplate.expire(key, DRIVER_LOCATION_TTL);
+    }
+
+    public Map<String, String> getCustomerLatestLocation(UUID customerId) {
+        if (customerId == null) return Map.of();
+        String key = CUSTOMER_LOCATION_KEY_PREFIX + customerId;
+        Map<Object, Object> raw = redisTemplate.opsForHash().entries(key);
+        Map<String, String> result = new HashMap<>();
+        raw.forEach((k, v) -> result.put(k.toString(), v.toString()));
+        return result;
     }
 
     /**

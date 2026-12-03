@@ -33,7 +33,11 @@ class _CustomerActiveTripScreenState extends State<CustomerActiveTripScreen>
   final StompService _stompService = StompService();
   void Function({Map<String, String>? unsubscribeHeaders})? _driverLocationUnsub;
   void Function({Map<String, String>? unsubscribeHeaders})? _tripStatusUnsub;
+  void Function({Map<String, String>? unsubscribeHeaders})? _simulationUnsub;
   Timer? _fallbackPollingTimer;
+  TripSimulationStatusModel? _simulation;
+  double _customerLat = 0.0;
+  double _customerLng = 0.0;
 
   // Vehicle Smooth Interpolation (lerp)
   late AnimationController _markerAnimController;
@@ -43,13 +47,14 @@ class _CustomerActiveTripScreenState extends State<CustomerActiveTripScreen>
   double _targetLat = 0.0;
   double _targetLng = 0.0;
   double _targetBearing = 0.0;
-  double _driverLat = 0.0;
-  double _driverLng = 0.0;
+  double? _driverLat;
+  double? _driverLng;
   double _driverBearing = 0.0;
+  String? _subscribedDriverId;
 
   // ETA & Distance
-  int _distanceRemainingM = 1500;
-  int _etaSeconds = 360;
+  int _distanceRemainingM = 0;
+  int _etaSeconds = 0;
 
   // Polyline & Route
   String? _encodedPolyline;
@@ -61,21 +66,25 @@ class _CustomerActiveTripScreenState extends State<CustomerActiveTripScreen>
   void initState() {
     super.initState();
     _currentStatus = widget.trip.status;
-    if (_currentStatus == TripStatus.matched) {
-      _currentStatus = TripStatus.driverArriving;
-    }
+    _showArrivedBanner = _currentStatus == TripStatus.arrived;
 
-    // Initialize Driver Position (slightly offset from pickup if not provided)
-    _driverLat = widget.trip.driver?.currentLat ?? (widget.trip.pickupLat - 0.0035);
-    _driverLng = widget.trip.driver?.currentLng ?? (widget.trip.pickupLng - 0.0035);
-    _prevLat = _driverLat;
-    _prevLng = _driverLng;
-    _targetLat = _driverLat;
-    _targetLng = _driverLng;
+    // Giữ null nếu chưa có tọa độ thật từ Backend/Swagger để bản đồ tự căn khung ngay khi nhận tọa độ thật
+    _driverLat = widget.trip.driver?.currentLat;
+    _driverLng = widget.trip.driver?.currentLng;
+    _customerLat = _currentStatus == TripStatus.inTrip
+        ? (_driverLat ?? widget.trip.pickupLat)
+        : widget.trip.pickupLat;
+    _customerLng = _currentStatus == TripStatus.inTrip
+        ? (_driverLng ?? widget.trip.pickupLng)
+        : widget.trip.pickupLng;
+    _prevLat = _driverLat ?? widget.trip.pickupLat;
+    _prevLng = _driverLng ?? widget.trip.pickupLng;
+    _targetLat = _prevLat;
+    _targetLng = _prevLng;
 
     _markerAnimController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1400),
+      duration: const Duration(milliseconds: 450),
     )..addListener(_onMarkerAnimTick);
 
     _initWebSocketAndTracking();
@@ -87,39 +96,53 @@ class _CustomerActiveTripScreenState extends State<CustomerActiveTripScreen>
       _driverLat = _prevLat + (_targetLat - _prevLat) * t;
       _driverLng = _prevLng + (_targetLng - _prevLng) * t;
       _driverBearing = _prevBearing + (_targetBearing - _prevBearing) * t;
+      if (_currentStatus == TripStatus.inTrip && _driverLat != null && _driverLng != null) {
+        _customerLat = _driverLat!;
+        _customerLng = _driverLng!;
+      }
     });
+  }
+
+  void _ensureDriverLocationSubscribed(String? driverId) {
+    if (driverId == null || driverId.isEmpty || _subscribedDriverId == driverId) return;
+    _driverLocationUnsub?.call();
+    _subscribedDriverId = driverId;
+    _driverLocationUnsub = _stompService.subscribeDriverLocation(
+      driverId,
+      _onDriverLocationUpdate,
+    );
   }
 
   Future<void> _initWebSocketAndTracking() async {
     try {
       final token = await widget.tripRepository.tripApi.apiClient.tokenStorage.getToken();
-      final wsUrl = ApiClient.defaultBaseUrl.replaceFirst('/api/v1', '').replaceFirst('http', 'ws') + '/ws-connect';
+      final wsUrl = ApiClient.defaultWsUrl;
 
       if (token != null && token.isNotEmpty) {
         _stompService.connect(wsUrl, token);
 
         // 1. Subscribe to Driver Location Stream
-        final driverId = widget.trip.driver?.driverId;
-        if (driverId != null && driverId.isNotEmpty) {
-          _driverLocationUnsub = _stompService.subscribeDriverLocation(
-            driverId,
-            _onDriverLocationUpdate,
-          );
-        }
+        _ensureDriverLocationSubscribed(widget.trip.driver?.driverId);
 
         // 2. Subscribe to Trip Status Updates
         _tripStatusUnsub = _stompService.subscribeTripStatus(
           widget.trip.tripId,
           _onTripStatusUpdate,
         );
+
+        // 3. Subscribe to Simulation Status (1 min = 1 sec)
+        _simulationUnsub = _stompService.subscribeTripSimulation(
+          widget.trip.tripId,
+          _onSimulationUpdate,
+        );
       }
 
-      // 3. Initial tracking fetch (fallback / snapshot)
-      _fetchTrackingSnapshot();
+      // 4. Initial tracking & simulation fetch
+      await _fetchTrackingSnapshot();
 
-      // 4. Fallback interval if STOMP drops
-      _fallbackPollingTimer = Timer.periodic(const Duration(seconds: 8), (_) {
-        if (!_stompService.isConnected && _currentStatus != TripStatus.completed) {
+      // 5. Đồng bộ định kỳ mỗi 1s đảm bảo iPhone Simulator & iPhone thật bám sát 1 phút = 1 giây
+      _fallbackPollingTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (_currentStatus != TripStatus.completed && _currentStatus != TripStatus.cancelled) {
           _fetchTrackingSnapshot();
         }
       });
@@ -129,19 +152,26 @@ class _CustomerActiveTripScreenState extends State<CustomerActiveTripScreen>
   }
 
   Future<void> _fetchTrackingSnapshot() async {
+    // 1. Lấy tracking snapshot từ Redis (độc lập với simulation)
     try {
       final tracking = await widget.tripRepository.getTracking(widget.trip.tripId);
       if (!mounted) return;
 
+      _ensureDriverLocationSubscribed(tracking.driver?.driverId);
+
       if (tracking.status.isNotEmpty && tracking.status != _currentStatus) {
         _updateTripStatus(tracking.status);
+      }
+
+      if (tracking.tracking?.routePolyline != null && tracking.tracking!.routePolyline!.isNotEmpty) {
+        _encodedPolyline = tracking.tracking!.routePolyline;
       }
 
       if (tracking.tracking?.driverLat != null && tracking.tracking?.driverLng != null) {
         _animateDriverMarker(
           tracking.tracking!.driverLat!,
           tracking.tracking!.driverLng!,
-          tracking.tracking?.bearing ?? _driverBearing,
+          tracking.tracking?.bearing,
         );
       }
 
@@ -151,33 +181,96 @@ class _CustomerActiveTripScreenState extends State<CustomerActiveTripScreen>
       if (tracking.tracking?.distanceRemainingM != null) {
         _distanceRemainingM = tracking.tracking!.distanceRemainingM!;
       }
-      if (tracking.tracking?.routePolyline != null && tracking.tracking!.routePolyline!.isNotEmpty) {
-        _encodedPolyline = tracking.tracking!.routePolyline;
-      }
-
-      setState(() {});
     } catch (e) {
       debugPrint('[CustomerActiveTrip] Tracking snapshot error: $e');
     }
+
+    // 2. Lấy trạng thái mô phỏng (1 phút = 1 giây) độc lập để không bao giờ bị chặn
+    try {
+      final sim = await widget.tripRepository.getTripSimulation(widget.trip.tripId);
+      if (mounted) _applySimulation(sim);
+    } catch (e) {
+      debugPrint('[CustomerActiveTrip] Simulation snapshot error: $e');
+    }
+
+    if (mounted) setState(() {});
+  }
+
+  void _onSimulationUpdate(TripSimulationStatusModel sim) {
+    if (!mounted) return;
+    _applySimulation(sim);
+  }
+
+  void _applySimulation(TripSimulationStatusModel sim) {
+    _simulation = sim;
+    if (sim.routePolyline != null && sim.routePolyline!.isNotEmpty) {
+      _encodedPolyline = sim.routePolyline;
+    }
+    if (sim.driverLat != null && sim.driverLng != null) {
+      _animateDriverMarker(sim.driverLat!, sim.driverLng!, null);
+    }
+    if (sim.customerLat != null && sim.customerLng != null) {
+      _customerLat = sim.customerLat!;
+      _customerLng = sim.customerLng!;
+    } else if (_currentStatus == TripStatus.inTrip && sim.driverLat != null && sim.driverLng != null) {
+      _customerLat = sim.driverLat!;
+      _customerLng = sim.driverLng!;
+    } else {
+      _customerLat = widget.trip.pickupLat;
+      _customerLng = widget.trip.pickupLng;
+    }
+    if (sim.status != 'IDLE') {
+      _etaSeconds = sim.remainingEtaSeconds;
+      _distanceRemainingM = sim.remainingDistanceM;
+    }
+    setState(() {});
   }
 
   void _onDriverLocationUpdate(DriverLocationModel loc) {
     if (!mounted) return;
-    _animateDriverMarker(loc.lat, loc.lng, loc.bearing ?? _driverBearing);
+    _animateDriverMarker(loc.lat, loc.lng, loc.bearing);
 
+    if (_currentStatus == TripStatus.inTrip) {
+      _customerLat = loc.lat;
+      _customerLng = loc.lng;
+    }
     if (loc.etaSeconds != null) _etaSeconds = loc.etaSeconds!;
     if (loc.distanceRemainingM != null) _distanceRemainingM = loc.distanceRemainingM!;
 
     setState(() {});
   }
 
-  void _animateDriverMarker(double targetLat, double targetLng, double targetBearing) {
-    _prevLat = _driverLat;
-    _prevLng = _driverLng;
+  void _animateDriverMarker(double targetLat, double targetLng, double? providedBearing) {
+    // Lần đầu tiên nhận tọa độ thật: đặt thẳng vị trí ngay lập tức (không lerp từ 0,0)
+    if (_driverLat == null || _driverLng == null) {
+      _driverLat = targetLat;
+      _driverLng = targetLng;
+      _prevLat = targetLat;
+      _prevLng = targetLng;
+      _targetLat = targetLat;
+      _targetLng = targetLng;
+      if (providedBearing != null) _driverBearing = providedBearing;
+      return;
+    }
+
+    // Bỏ qua nếu tọa độ đích không đổi (tránh reset animation giật/đứng hình khi STOMP + polling trùng nhau)
+    if ((targetLat - _targetLat).abs() < 1e-6 && (targetLng - _targetLng).abs() < 1e-6) {
+      return;
+    }
+
+    double computedBearing = providedBearing ?? _driverBearing;
+    final dLat = targetLat - _driverLat!;
+    final dLng = targetLng - _driverLng!;
+    if (providedBearing == null && (dLat.abs() > 1e-6 || dLng.abs() > 1e-6)) {
+      computedBearing = (math.atan2(dLng, dLat) * 180 / math.pi + 360) % 360;
+    }
+
+    _prevLat = _driverLat!;
+    _prevLng = _driverLng!;
     _prevBearing = _driverBearing;
     _targetLat = targetLat;
     _targetLng = targetLng;
-    _targetBearing = targetBearing;
+    _targetBearing = computedBearing;
 
     _markerAnimController.forward(from: 0.0);
   }
@@ -204,6 +297,7 @@ class _CustomerActiveTripScreenState extends State<CustomerActiveTripScreen>
     } else if (newStatus == TripStatus.inTrip) {
       HapticFeedback.mediumImpact();
       setState(() => _showArrivedBanner = false);
+      _fetchTrackingSnapshot();
     } else if (newStatus == TripStatus.completed) {
       HapticFeedback.heavyImpact();
       _handleTripCompletedNavigation();
@@ -308,19 +402,19 @@ class _CustomerActiveTripScreenState extends State<CustomerActiveTripScreen>
     if (needsCheckout) {
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
-          builder: (_) => PaymentScreen(
+          builder: (paymentCtx) => PaymentScreen(
             tripId: widget.trip.tripId,
             amountVnd: widget.trip.finalAmountVnd.round(),
             initialMethod: method,
             paymentApi: paymentApi,
             onPaymentSuccess: () {
-              if (!mounted) return;
-              Navigator.of(context).pushReplacement(
+              if (!paymentCtx.mounted) return;
+              Navigator.of(paymentCtx).pushReplacement(
                 MaterialPageRoute(
-                  builder: (_) => ImpactReceiptScreen(
+                  builder: (receiptCtx) => ImpactReceiptScreen(
                     tripId: widget.trip.tripId,
                     carbonApi: carbonApi,
-                    onDone: () => Navigator.of(context).pop(),
+                    onDone: () => Navigator.of(receiptCtx).popUntil((route) => route.isFirst),
                   ),
                 ),
               );
@@ -333,10 +427,10 @@ class _CustomerActiveTripScreenState extends State<CustomerActiveTripScreen>
 
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
-        builder: (_) => ImpactReceiptScreen(
+        builder: (receiptCtx) => ImpactReceiptScreen(
           tripId: widget.trip.tripId,
           carbonApi: carbonApi,
-          onDone: () => Navigator.of(context).pop(),
+          onDone: () => Navigator.of(receiptCtx).popUntil((route) => route.isFirst),
         ),
       ),
     );
@@ -348,6 +442,7 @@ class _CustomerActiveTripScreenState extends State<CustomerActiveTripScreen>
     _markerAnimController.dispose();
     _driverLocationUnsub?.call();
     _tripStatusUnsub?.call();
+    _simulationUnsub?.call();
     _stompService.dispose();
     super.dispose();
   }
@@ -357,13 +452,17 @@ class _CustomerActiveTripScreenState extends State<CustomerActiveTripScreen>
     final trip = widget.trip;
     final driver = trip.driver;
 
-    String statusText = 'Tài xế đang di chuyển đến điểm đón (${math.max((_etaSeconds / 60).round(), 1)} phút)';
+    String statusText = _etaSeconds == 0 && _simulation?.hasArrivedDestination == true
+        ? 'Tài xế đã tới sát điểm đón!'
+        : 'Tài xế đang đến điểm đón (${math.max((_etaSeconds / 60).ceil(), 1)} phút • ${(_distanceRemainingM / 1000).toStringAsFixed(2)} km)';
     Color statusColor = GreenColors.primaryEmerald;
     if (_currentStatus == TripStatus.arrived) {
       statusText = 'Tài xế đã đến điểm đón! Vui lòng ra xe.';
       statusColor = GreenColors.electricCyan;
     } else if (_currentStatus == TripStatus.inTrip) {
-      statusText = 'Đang di chuyển đến điểm trả khách an toàn...';
+      statusText = _etaSeconds == 0 && _simulation?.hasArrivedDestination == true
+          ? 'Đã tới điểm trả khách!'
+          : 'Đang đến điểm trả (${math.max((_etaSeconds / 60).ceil(), 1)} phút • ${(_distanceRemainingM / 1000).toStringAsFixed(2)} km)';
       statusColor = GreenColors.accentGold;
     } else if (_currentStatus == TripStatus.completed) {
       statusText = 'Chuyến đi đã hoàn thành!';
@@ -375,7 +474,11 @@ class _CustomerActiveTripScreenState extends State<CustomerActiveTripScreen>
         title: Text('Chuyến #${trip.tripCode.isNotEmpty ? trip.tripCode : "GM-TRIP"}'),
         backgroundColor: GreenColors.backgroundDark,
         elevation: 0,
-        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white),
+          tooltip: 'Thu nhỏ về trang chủ',
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
         actions: [
           IconButton(
             icon: const Icon(Icons.help_outline, color: Colors.white70),
@@ -417,34 +520,46 @@ class _CustomerActiveTripScreenState extends State<CustomerActiveTripScreen>
                   ),
                 ),
 
-              // 2. Real-time Status Card
+              // 2. Real-time Status Card + 4-Step Grab/Xanh SM Progress Stepper
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 decoration: BoxDecoration(
-                  color: statusColor.withValues(alpha: 0.15),
+                  color: statusColor.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: statusColor.withValues(alpha: 0.4)),
                 ),
-                child: Row(
+                child: Column(
                   children: [
-                    Icon(Icons.directions_car, color: statusColor, size: 22),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        statusText,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
+                    Row(
+                      children: [
+                        Icon(
+                          trip.vehicleType.toUpperCase().contains('MOTORBIKE')
+                              ? Icons.two_wheeler_rounded
+                              : Icons.electric_car_rounded,
                           color: statusColor,
+                          size: 22,
                         ),
-                      ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            statusText,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                              color: statusColor,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
+                    const SizedBox(height: 10),
+                    _buildTripProgressStepper(),
                   ],
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
 
-              // 3. Goong Live Route Map with Smooth Lerp Vehicle Marker
+              // 3. Grab / Xanh SM Live Street Map with Smooth Lerp Vehicle Marker
               GoongRouteMapView(
                 pickupLat: trip.pickupLat,
                 pickupLng: trip.pickupLng,
@@ -455,10 +570,64 @@ class _CustomerActiveTripScreenState extends State<CustomerActiveTripScreen>
                 driverLat: _driverLat,
                 driverLng: _driverLng,
                 driverBearing: _driverBearing,
+                customerLat: _customerLat,
+                customerLng: _customerLng,
+                tripPhase: _currentStatus,
+                vehicleType: trip.vehicleType,
+                isSimulationRunning: _simulation?.isRunning ?? false,
                 encodedPolyline: _encodedPolyline,
-                distanceText: '${(_distanceRemainingM / 1000).toStringAsFixed(1)} km',
-                durationText: '${math.max((_etaSeconds / 60).round(), 1)} phút',
-                height: 220,
+                distanceText: '${(_distanceRemainingM / 1000).toStringAsFixed(2)} km',
+                durationText: _etaSeconds == 0 ? '0 phút' : '${math.max((_etaSeconds / 60).ceil(), 1)} phút',
+                height: 310,
+              ),
+              const SizedBox(height: 10),
+
+              // 3.5. Live Coordinates & Simulation Status Strip (synced with Backend 1m = 1s)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: GreenColors.surfaceDark,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: GreenColors.cardBorder),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          _simulation?.isRunning == true
+                              ? '● Đang di chuyển (1 phút = 1 giây)'
+                              : (_simulation?.hasArrivedDestination == true
+                                  ? '✓ Đã tới điểm đích'
+                                  : '⏸ Xe đang tạm dừng'),
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: _simulation?.isRunning == true
+                                ? GreenColors.primaryEmerald
+                                : GreenColors.accentGold,
+                          ),
+                        ),
+                        if (_simulation != null && _simulation!.totalDemoSeconds > 0)
+                          Text(
+                            '${(_simulation!.progress * 100).round()}%',
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: GreenColors.electricCyan),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Tài xế: ${_driverLat != null && _driverLng != null ? "${_driverLat!.toStringAsFixed(5)}, ${_driverLng!.toStringAsFixed(5)}" : "Đang định vị..."}',
+                      style: const TextStyle(fontSize: 11, color: Colors.white70),
+                    ),
+                    Text(
+                      'Vị trí của bạn (${_currentStatus == TripStatus.inTrip ? "trên xe" : "điểm đón"}): ${_customerLat.toStringAsFixed(5)}, ${_customerLng.toStringAsFixed(5)}',
+                      style: const TextStyle(fontSize: 11, color: Colors.white54),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 14),
 
@@ -668,6 +837,66 @@ class _CustomerActiveTripScreenState extends State<CustomerActiveTripScreen>
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildTripProgressStepper() {
+    int currentStep = 0;
+    if (_currentStatus == TripStatus.arrived) {
+      currentStep = 1;
+    } else if (_currentStatus == TripStatus.inTrip) {
+      currentStep = 2;
+    } else if (_currentStatus == TripStatus.completed) {
+      currentStep = 3;
+    }
+    const labels = ['Đang đón', 'Đã đến', 'Đang đi', 'Hoàn tất'];
+
+    return Row(
+      children: List.generate(labels.length * 2 - 1, (idx) {
+        if (idx.isOdd) {
+          final lineDone = (idx ~/ 2) < currentStep;
+          return Expanded(
+            child: Container(
+              height: 2.5,
+              margin: const EdgeInsets.only(bottom: 14),
+              color: lineDone ? GreenColors.primaryEmerald : Colors.white24,
+            ),
+          );
+        }
+        final step = idx ~/ 2;
+        final done = step <= currentStep;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 18,
+              height: 18,
+              decoration: BoxDecoration(
+                color: done ? GreenColors.primaryEmerald : GreenColors.surfaceDark,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: done ? GreenColors.primaryEmerald : Colors.white38,
+                  width: 1.5,
+                ),
+              ),
+              child: Icon(
+                done ? Icons.check : Icons.circle,
+                size: done ? 11 : 6,
+                color: done ? GreenColors.backgroundDark : Colors.white38,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              labels[step],
+              style: TextStyle(
+                fontSize: 9.5,
+                fontWeight: done ? FontWeight.bold : FontWeight.w500,
+                color: done ? Colors.white : Colors.white54,
+              ),
+            ),
+          ],
+        );
+      }),
     );
   }
 }

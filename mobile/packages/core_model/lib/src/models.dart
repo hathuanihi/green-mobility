@@ -194,11 +194,11 @@ class FaceVerifyResult {
 
   factory FaceVerifyResult.fromJson(Map<String, dynamic> json, {String? defaultMessage}) {
     return FaceVerifyResult(
-      isPassed: json['isPassed'] == true,
+      isPassed: json['isPassed'] == true || json['passed'] == true,
       similarityScore: (json['similarityScore'] is num)
           ? (json['similarityScore'] as num).toDouble()
           : double.tryParse(json['similarityScore']?.toString() ?? '0') ?? 0.0,
-      isActiveShift: json['isActiveShift'] == true,
+      isActiveShift: json['isActiveShift'] == true || json['activeShift'] == true,
       verifiedAt: json['verifiedAt']?.toString(),
       message: defaultMessage,
     );
@@ -1475,4 +1475,73 @@ class GpsPointModel {
     );
   }
 }
+
+class TripSimulationStatusModel {
+  final String tripId;
+  final String phase; // DRIVER_ARRIVING | IN_TRIP | NONE
+  final String status; // IDLE | PAUSED | RUNNING | ARRIVED_DESTINATION
+  final double progress;
+  final double elapsedDemoSeconds;
+  final double totalDemoSeconds;
+  final int totalRealDurationSeconds;
+  final int remainingEtaSeconds;
+  final int remainingDistanceM;
+  final double? driverLat;
+  final double? driverLng;
+  final double? customerLat;
+  final double? customerLng;
+  final double? targetLat;
+  final double? targetLng;
+  final String? routePolyline;
+
+  const TripSimulationStatusModel({
+    required this.tripId,
+    required this.phase,
+    required this.status,
+    this.progress = 0.0,
+    this.elapsedDemoSeconds = 0.0,
+    this.totalDemoSeconds = 0.0,
+    this.totalRealDurationSeconds = 0,
+    this.remainingEtaSeconds = 0,
+    this.remainingDistanceM = 0,
+    this.driverLat,
+    this.driverLng,
+    this.customerLat,
+    this.customerLng,
+    this.targetLat,
+    this.targetLng,
+    this.routePolyline,
+  });
+
+  bool get isRunning => status == 'RUNNING';
+  bool get isPaused => status == 'PAUSED';
+  bool get hasArrivedDestination => status == 'ARRIVED_DESTINATION';
+
+  factory TripSimulationStatusModel.fromJson(Map<String, dynamic> json) {
+    double? toDoubleOrNull(dynamic v) =>
+        v is num ? v.toDouble() : double.tryParse(v?.toString() ?? '');
+    int toInt(dynamic v) =>
+        v is num ? v.toInt() : int.tryParse(v?.toString() ?? '0') ?? 0;
+
+    return TripSimulationStatusModel(
+      tripId: json['tripId']?.toString() ?? '',
+      phase: json['phase']?.toString() ?? 'NONE',
+      status: json['status']?.toString() ?? 'IDLE',
+      progress: toDoubleOrNull(json['progress']) ?? 0.0,
+      elapsedDemoSeconds: toDoubleOrNull(json['elapsedDemoSeconds']) ?? 0.0,
+      totalDemoSeconds: toDoubleOrNull(json['totalDemoSeconds']) ?? 0.0,
+      totalRealDurationSeconds: toInt(json['totalRealDurationSeconds']),
+      remainingEtaSeconds: toInt(json['remainingEtaSeconds']),
+      remainingDistanceM: toInt(json['remainingDistanceM']),
+      driverLat: toDoubleOrNull(json['driverLat']),
+      driverLng: toDoubleOrNull(json['driverLng']),
+      customerLat: toDoubleOrNull(json['customerLat']),
+      customerLng: toDoubleOrNull(json['customerLng']),
+      targetLat: toDoubleOrNull(json['targetLat']),
+      targetLng: toDoubleOrNull(json['targetLng']),
+      routePolyline: json['routePolyline']?.toString(),
+    );
+  }
+}
+
 

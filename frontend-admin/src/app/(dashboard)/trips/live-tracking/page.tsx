@@ -21,10 +21,14 @@ import {
   Phone,
   User,
   Zap,
+  Play,
+  Pause,
+  CheckCircle2,
 } from "lucide-react";
 import * as maplibregl from "maplibre-gl";
 import { LiveTripDto, TodayStatsDto, TripStatus, VehicleType } from "@/types";
-import { fetchLiveTrips, fetchTodayStats } from "@/lib/tripService";
+import { fetchLiveTrips, fetchTodayStats, toggleTripSimulation } from "@/lib/tripService";
+import { decodePolylineToLngLat, anchorRouteEndpoints, splitRouteAtPosition } from "@/lib/polyline";
 import { VEHICLE_CONFIG, TRIP_STATUS_CONFIG } from "@/constants";
 import { formatCurrency, formatTime } from "@/lib/formatters";
 
@@ -55,10 +59,11 @@ export default function LiveTrackingPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [selectedTrip, setSelectedTrip] = useState<LiveTripDto | null>(null);
+  const [togglingSimTripId, setTogglingSimTripId] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date>(new Date());
 
   // Filters
-  const [statusFilter, setStatusFilter] = useState<string[]>(["DRIVER_ARRIVING", "ARRIVED", "IN_TRIP"]);
+  const [statusFilter, setStatusFilter] = useState<string[]>(["MATCHED", "DRIVER_ARRIVING", "ARRIVED", "IN_TRIP"]);
   const [vehicleFilter, setVehicleFilter] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [mobileTab, setMobileTab] = useState<"MAP" | "LIST">("MAP");
@@ -67,7 +72,11 @@ export default function LiveTrackingPage() {
   const [mapMode, setMapMode] = useState<"GOONG" | "RADAR">("GOONG");
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<maplibregl.Map | null>(null);
-  const markersRef = useRef<{ id: string; marker: maplibregl.Marker }[]>([]);
+  const driverMarkersRef = useRef<
+    Map<string, { marker: maplibregl.Marker; el: HTMLDivElement; lngLat: [number, number]; rafId?: number }>
+  >(new Map());
+  const endpointMarkersRef = useRef<maplibregl.Marker[]>([]);
+  const lastFittedTripIdRef = useRef<string | null>(null);
 
   // Load live trips & stats
   const loadData = async (showSpinner = false) => {
@@ -82,11 +91,16 @@ export default function LiveTrackingPage() {
       setLiveTrips(tripsData);
       if (statsData) setStats(statsData);
 
-      // Auto-select trip if query param matches
-      if (initialTripId && !selectedTrip) {
-        const found = tripsData.find((t) => t.tripId === initialTripId);
-        if (found) setSelectedTrip(found);
-      }
+      // Đồng bộ selectedTrip với dữ liệu mới nhất mỗi giây (để tọa độ/ETA/nút Play-Pause cập nhật trực tiếp)
+      setSelectedTrip((prev) => {
+        if (prev) {
+          return tripsData.find((t) => t.tripId === prev.tripId) ?? null;
+        }
+        if (initialTripId) {
+          return tripsData.find((t) => t.tripId === initialTripId) ?? null;
+        }
+        return null;
+      });
     } catch (err) {
       console.warn("[LiveTracking] Error fetching live data:", err);
     } finally {
@@ -96,18 +110,31 @@ export default function LiveTrackingPage() {
     }
   };
 
+  const handleToggleSimulation = async (tripId: string, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    setTogglingSimTripId(tripId);
+    try {
+      await toggleTripSimulation(tripId);
+      await loadData(false);
+    } catch (err) {
+      console.warn("[LiveTracking] Toggle simulation error:", err);
+    } finally {
+      setTogglingSimTripId(null);
+    }
+  };
+
   // Initial load
   useEffect(() => {
     loadData(true);
   }, [initialTripId]);
 
-  // Polling every 10 seconds
+  // Polling every 1 second so 1-min = 1-sec simulation glides smoothly
   useEffect(() => {
     const interval = setInterval(() => {
       loadData(false);
-    }, 10000);
+    }, 1000);
     return () => clearInterval(interval);
-  }, [selectedTrip]);
+  }, []);
 
   // Filtered trips
   const filteredTrips = useMemo(() => {
@@ -171,8 +198,13 @@ export default function LiveTrackingPage() {
     }
 
     return () => {
-      markersRef.current.forEach((m) => m.marker.remove());
-      markersRef.current = [];
+      driverMarkersRef.current.forEach((entry) => {
+        if (entry.rafId) cancelAnimationFrame(entry.rafId);
+        entry.marker.remove();
+      });
+      driverMarkersRef.current.clear();
+      endpointMarkersRef.current.forEach((m) => m.remove());
+      endpointMarkersRef.current = [];
       if (mapInstanceRef.current) {
         try {
           mapInstanceRef.current.remove();
@@ -182,68 +214,398 @@ export default function LiveTrackingPage() {
     };
   }, [mapMode]);
 
-  // Update Map Markers
+  // Update Map Markers (60fps Smooth Glide) & Exact Anchored Route Polylines
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || mapMode !== "GOONG") return;
 
-    const renderMarkers = () => {
-      // Clear old markers
-      markersRef.current.forEach((m) => m.marker.remove());
-      markersRef.current = [];
+    const ensureRouteLayers = () => {
+      const emptyFC: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
+
+      const upsertSource = (id: string) => {
+        if (!map.getSource(id)) {
+          map.addSource(id, { type: "geojson", data: emptyFC });
+        }
+      };
+
+      upsertSource("gm-overview-routes");
+      upsertSource("gm-selected-preview");
+      upsertSource("gm-selected-traveled");
+      upsertSource("gm-selected-remaining");
+
+      if (!map.getLayer("gm-overview-routes-layer")) {
+        map.addLayer({
+          id: "gm-overview-routes-layer",
+          type: "line",
+          source: "gm-overview-routes",
+          layout: { "line-join": "round", "line-cap": "round" },
+          paint: {
+            "line-color": "#38bdf8",
+            "line-width": 2.5,
+            "line-opacity": 0.35,
+            "line-dasharray": [2, 2],
+          },
+        });
+      }
+
+      if (!map.getLayer("gm-selected-preview-layer")) {
+        map.addLayer({
+          id: "gm-selected-preview-layer",
+          type: "line",
+          source: "gm-selected-preview",
+          layout: { "line-join": "round", "line-cap": "round" },
+          paint: {
+            "line-color": "#06b6d4",
+            "line-width": 3.5,
+            "line-opacity": 0.65,
+            "line-dasharray": [2, 2],
+          },
+        });
+      }
+
+      if (!map.getLayer("gm-selected-traveled-layer")) {
+        map.addLayer({
+          id: "gm-selected-traveled-layer",
+          type: "line",
+          source: "gm-selected-traveled",
+          layout: { "line-join": "round", "line-cap": "round" },
+          paint: {
+            "line-color": "#94a3b8",
+            "line-width": 4,
+            "line-opacity": 0.55,
+            "line-dasharray": [1.5, 1.5],
+          },
+        });
+      }
+
+      if (!map.getLayer("gm-selected-remaining-casing")) {
+        map.addLayer({
+          id: "gm-selected-remaining-casing",
+          type: "line",
+          source: "gm-selected-remaining",
+          layout: { "line-join": "round", "line-cap": "round" },
+          paint: {
+            "line-color": "#0f172a",
+            "line-width": 8.5,
+            "line-opacity": 0.9,
+          },
+        });
+      }
+
+      if (!map.getLayer("gm-selected-remaining-layer")) {
+        map.addLayer({
+          id: "gm-selected-remaining-layer",
+          type: "line",
+          source: "gm-selected-remaining",
+          layout: { "line-join": "round", "line-cap": "round" },
+          paint: {
+            "line-color": ["coalesce", ["get", "color"], "#00d285"],
+            "line-width": 5,
+            "line-opacity": 0.95,
+          },
+        });
+      }
+    };
+
+    const updateSelectedRouteSources = (
+      anchoredLine: [number, number][],
+      currentPos: [number, number] | null,
+      activeColor: string
+    ): [number, number] | null => {
+      const { snappedPos, traveled, remaining } = splitRouteAtPosition(anchoredLine, currentPos);
+      (map.getSource("gm-selected-traveled") as maplibregl.GeoJSONSource | undefined)?.setData({
+        type: "FeatureCollection",
+        features:
+          traveled.length >= 2
+            ? [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: traveled } }]
+            : [],
+      });
+      (map.getSource("gm-selected-remaining") as maplibregl.GeoJSONSource | undefined)?.setData({
+        type: "FeatureCollection",
+        features:
+          remaining.length >= 2
+            ? [{ type: "Feature", properties: { color: activeColor }, geometry: { type: "LineString", coordinates: remaining } }]
+            : [],
+      });
+      return snappedPos ?? currentPos;
+    };
+
+    const renderMarkersAndRoutes = () => {
+      try {
+        ensureRouteLayers();
+      } catch {
+        return;
+      }
+
+      // 1. Overview routes for non-selected trips
+      const overviewFeatures: GeoJSON.Feature[] = [];
+      filteredTrips.forEach((trip) => {
+        if (selectedTrip?.tripId === trip.tripId) return;
+        if (trip.pickupLng && trip.pickupLat && trip.dropoffLng && trip.dropoffLat) {
+          overviewFeatures.push({
+            type: "Feature",
+            properties: { tripId: trip.tripId },
+            geometry: {
+              type: "LineString",
+              coordinates: [
+                [trip.pickupLng, trip.pickupLat],
+                [trip.dropoffLng, trip.dropoffLat],
+              ],
+            },
+          });
+        }
+      });
+      (map.getSource("gm-overview-routes") as maplibregl.GeoJSONSource | undefined)?.setData({
+        type: "FeatureCollection",
+        features: overviewFeatures,
+      });
+
+      // 2. Build anchored route for selectedTrip so pickup, dropoff & driver ALWAYS sit ON the route
+      let selectedAnchoredLine: [number, number][] = [];
+      let selectedActiveColor = "#00d285";
+      const previewFeatures: GeoJSON.Feature[] = [];
+
+      if (selectedTrip) {
+        const isLeg1 = selectedTrip.status === "MATCHED" || selectedTrip.status === "DRIVER_ARRIVING";
+        const isInTrip = selectedTrip.status === "IN_TRIP";
+        const driverPos: [number, number] | null =
+          selectedTrip.driverLng && selectedTrip.driverLat
+            ? [selectedTrip.driverLng, selectedTrip.driverLat]
+            : null;
+        const pickupPos: [number, number] | null =
+          selectedTrip.pickupLng && selectedTrip.pickupLat
+            ? [selectedTrip.pickupLng, selectedTrip.pickupLat]
+            : null;
+        const dropoffPos: [number, number] | null =
+          selectedTrip.dropoffLng && selectedTrip.dropoffLat
+            ? [selectedTrip.dropoffLng, selectedTrip.dropoffLat]
+            : null;
+
+        const decoded = decodePolylineToLngLat(selectedTrip.routePolyline);
+        if (isLeg1) {
+          selectedActiveColor = "#f59e0b";
+          selectedAnchoredLine = anchorRouteEndpoints(decoded, driverPos, pickupPos);
+        } else {
+          selectedActiveColor = "#00d285";
+          selectedAnchoredLine = anchorRouteEndpoints(decoded, pickupPos, dropoffPos);
+        }
+
+        if (!isInTrip && pickupPos && dropoffPos) {
+          previewFeatures.push({
+            type: "Feature",
+            properties: {},
+            geometry: { type: "LineString", coordinates: [pickupPos, dropoffPos] },
+          });
+        }
+
+        // Auto fitBounds một lần duy nhất khi chọn chuyến đi mới
+        if (lastFittedTripIdRef.current !== selectedTrip.tripId) {
+          lastFittedTripIdRef.current = selectedTrip.tripId;
+          const bounds = new maplibregl.LngLatBounds();
+          if (driverPos) bounds.extend(driverPos);
+          if (pickupPos) bounds.extend(pickupPos);
+          if (dropoffPos) bounds.extend(dropoffPos);
+          selectedAnchoredLine.forEach((pt) => bounds.extend(pt));
+          if (!bounds.isEmpty()) {
+            map.fitBounds(bounds, {
+              padding: { top: 80, bottom: 230, left: 70, right: 70 },
+              maxZoom: 15.2,
+              duration: 700,
+            });
+          }
+        }
+      } else {
+        lastFittedTripIdRef.current = null;
+        (map.getSource("gm-selected-traveled") as maplibregl.GeoJSONSource | undefined)?.setData({
+          type: "FeatureCollection",
+          features: [],
+        });
+        (map.getSource("gm-selected-remaining") as maplibregl.GeoJSONSource | undefined)?.setData({
+          type: "FeatureCollection",
+          features: [],
+        });
+      }
+
+      (map.getSource("gm-selected-preview") as maplibregl.GeoJSONSource | undefined)?.setData({
+        type: "FeatureCollection",
+        features: previewFeatures,
+      });
+
+      // 3. Reconcile persistent Driver Markers with 60fps requestAnimationFrame gliding
+      const visibleIds = new Set(filteredTrips.map((t) => t.tripId));
+      driverMarkersRef.current.forEach((entry, id) => {
+        if (!visibleIds.has(id)) {
+          if (entry.rafId) cancelAnimationFrame(entry.rafId);
+          entry.marker.remove();
+          driverMarkersRef.current.delete(id);
+        }
+      });
 
       filteredTrips.forEach((trip) => {
-        const lat = trip.driverLat || trip.pickupLat;
-        const lng = trip.driverLng || trip.pickupLng;
-        if (!lat || !lng) return;
+        const rawLat = trip.driverLat || trip.pickupLat;
+        const rawLng = trip.driverLng || trip.pickupLng;
+        if (!rawLat || !rawLng) return;
 
-        // Color coding by status:
-        // 🟡 Vàng (#EAB308): DRIVER_ARRIVING
-        // 🟠 Cam (#F97316): ARRIVED
-        // 🟢 Xanh (#10B981): IN_TRIP
+        const vehicleIcon =
+          trip.vehicleType === "ELECTRIC_MOTORBIKE"
+            ? "🛵"
+            : trip.vehicleType === "ELECTRIC_CAR_7SEAT"
+            ? "🚙"
+            : "🚗";
         let colorClass = "bg-emerald-500/30 border-emerald-400 text-emerald-400";
         let pingColor = "bg-emerald-500/20";
-        let icon = "🚗";
-        if (trip.status === "DRIVER_ARRIVING") {
+        const icon = vehicleIcon;
+        if (trip.status === "MATCHED") {
+          colorClass = "bg-cyan-500/30 border-cyan-400 text-cyan-400";
+          pingColor = "bg-cyan-500/20";
+        } else if (trip.status === "DRIVER_ARRIVING") {
           colorClass = "bg-amber-500/30 border-amber-400 text-amber-400";
           pingColor = "bg-amber-500/20";
         } else if (trip.status === "ARRIVED") {
           colorClass = "bg-orange-500/30 border-orange-400 text-orange-400";
           pingColor = "bg-orange-500/20";
-          icon = "📍";
         }
 
         const isSelected = selectedTrip?.tripId === trip.tripId;
+        const isSimRunning = trip.simulation?.status === "RUNNING";
+        const isInTrip = trip.status === "IN_TRIP";
+        const etaBadge =
+          trip.etaSeconds != null
+            ? trip.etaSeconds === 0
+              ? "Tới đích"
+              : `${Math.max(1, Math.ceil(trip.etaSeconds / 60))}p`
+            : "";
 
-        const el = document.createElement("div");
-        el.className = `cursor-pointer relative transition-transform ${isSelected ? "scale-125 z-30" : "hover:scale-110 z-10"}`;
-        el.innerHTML = `
-          <div class="w-8 h-8 rounded-full ${pingColor} animate-ping absolute -top-1 -left-1"></div>
-          <div class="w-7 h-7 rounded-full border-2 flex items-center justify-center shadow-lg backdrop-blur-sm ${colorClass}">
-            <span class="text-xs">${icon}</span>
+        let targetLngLat: [number, number] = [rawLng, rawLat];
+        if (isSelected && selectedAnchoredLine.length >= 2) {
+          const split = splitRouteAtPosition(selectedAnchoredLine, targetLngLat);
+          if (split.snappedPos) {
+            targetLngLat = split.snappedPos;
+          }
+        }
+
+        const buildMarkerHtml = () => `
+          <div class="relative cursor-pointer flex items-center justify-center">
+            ${isSelected && etaBadge ? `<div class="absolute -top-6 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-md bg-slate-950/95 border border-emerald-400/60 text-[10px] font-bold text-white whitespace-nowrap shadow pointer-events-none">${etaBadge}</div>` : ""}
+            ${isSimRunning ? `<div class="w-9 h-9 rounded-full ${pingColor} animate-ping absolute pointer-events-none"></div>` : ""}
+            <div class="w-8 h-8 rounded-full border-2 flex items-center justify-center shadow-lg backdrop-blur-sm ${colorClass}">
+              <span class="text-xs">${isInTrip ? `${icon}👤` : icon}</span>
+            </div>
           </div>
         `;
 
-        el.addEventListener("click", () => {
-          setSelectedTrip(trip);
-          map.flyTo({ center: [lng, lat], zoom: 14.5, speed: 1.2 });
-        });
+        const existing = driverMarkersRef.current.get(trip.tripId);
+        if (!existing) {
+          const el = document.createElement("div");
+          el.style.zIndex = isSelected ? "30" : "10";
+          el.innerHTML = buildMarkerHtml();
+          el.addEventListener("click", () => setSelectedTrip(trip));
 
-        const marker = new maplibregl.Marker({ element: el })
-          .setLngLat([lng, lat])
-          .addTo(map);
+          const marker = new maplibregl.Marker({ element: el, anchor: "center" })
+            .setLngLat(targetLngLat)
+            .addTo(map);
+          driverMarkersRef.current.set(trip.tripId, { marker, el, lngLat: targetLngLat });
 
-        markersRef.current.push({ id: trip.tripId, marker });
+          if (isSelected && selectedAnchoredLine.length >= 2) {
+            updateSelectedRouteSources(selectedAnchoredLine, targetLngLat, selectedActiveColor);
+          }
+        } else {
+          existing.el.style.zIndex = isSelected ? "30" : "10";
+          existing.el.innerHTML = buildMarkerHtml();
+
+          const [fromLng, fromLat] = existing.lngLat;
+          const [toLng, toLat] = targetLngLat;
+          const moved = Math.abs(toLng - fromLng) > 1e-6 || Math.abs(toLat - fromLat) > 1e-6;
+
+          if (existing.rafId) {
+            cancelAnimationFrame(existing.rafId);
+            existing.rafId = undefined;
+          }
+
+          if (moved) {
+            const startTime = performance.now();
+            const durationMs = 880; // Khớp nhịp poll 1s để trượt 60fps mượt liên tục
+            const lineForAnim = isSelected ? selectedAnchoredLine : [];
+            const colorForAnim = selectedActiveColor;
+
+            const step = (now: number) => {
+              const t = Math.min(1, (now - startTime) / durationMs);
+              const curLng = fromLng + (toLng - fromLng) * t;
+              const curLat = fromLat + (toLat - fromLat) * t;
+              let framePos: [number, number] = [curLng, curLat];
+
+              if (isSelected && lineForAnim.length >= 2) {
+                const snapped = updateSelectedRouteSources(lineForAnim, framePos, colorForAnim);
+                if (snapped) framePos = snapped;
+              }
+              existing.lngLat = framePos;
+              existing.marker.setLngLat(framePos);
+
+              if (t < 1) {
+                existing.rafId = requestAnimationFrame(step);
+              } else {
+                existing.rafId = undefined;
+              }
+            };
+            existing.rafId = requestAnimationFrame(step);
+          } else {
+            existing.marker.setLngLat(targetLngLat);
+            if (isSelected && selectedAnchoredLine.length >= 2) {
+              updateSelectedRouteSources(selectedAnchoredLine, targetLngLat, selectedActiveColor);
+            }
+          }
+        }
       });
+
+      // 4. Endpoint Markers (Pickup & Dropoff) — centered pin dot right ON route endpoint
+      endpointMarkersRef.current.forEach((m) => m.remove());
+      endpointMarkersRef.current = [];
+
+      if (selectedTrip) {
+        const isInTrip = selectedTrip.status === "IN_TRIP";
+        if (selectedTrip.pickupLat && selectedTrip.pickupLng) {
+          const pickupEl = document.createElement("div");
+          pickupEl.style.zIndex = "20";
+          pickupEl.innerHTML = isInTrip
+            ? `<div class="relative flex items-center justify-center">
+                 <div class="absolute -top-7 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-emerald-600/95 border border-white text-white text-[10px] font-bold shadow-lg whitespace-nowrap pointer-events-none">📍 Điểm đón</div>
+                 <div class="w-4 h-4 rounded-full bg-emerald-400 border-2 border-white shadow-md"></div>
+               </div>`
+            : `<div class="relative flex items-center justify-center">
+                 <div class="absolute -top-7 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-sky-500/95 border border-white text-white text-[10px] font-bold shadow-lg whitespace-nowrap pointer-events-none">👤 Khách (Điểm đón)</div>
+                 <div class="w-4 h-4 rounded-full bg-sky-400 border-2 border-white shadow-md"></div>
+               </div>`;
+          endpointMarkersRef.current.push(
+            new maplibregl.Marker({ element: pickupEl, anchor: "center" })
+              .setLngLat([selectedTrip.pickupLng, selectedTrip.pickupLat])
+              .addTo(map)
+          );
+        }
+        if (selectedTrip.dropoffLat && selectedTrip.dropoffLng) {
+          const dropEl = document.createElement("div");
+          dropEl.style.zIndex = "20";
+          dropEl.innerHTML = `
+            <div class="relative flex items-center justify-center">
+              <div class="absolute -top-7 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-rose-500/95 border border-white text-white text-[10px] font-bold shadow-lg whitespace-nowrap pointer-events-none">🏁 Điểm trả</div>
+              <div class="w-4 h-4 rounded-full bg-rose-500 border-2 border-white shadow-md"></div>
+            </div>
+          `;
+          endpointMarkersRef.current.push(
+            new maplibregl.Marker({ element: dropEl, anchor: "center" })
+              .setLngLat([selectedTrip.dropoffLng, selectedTrip.dropoffLat])
+              .addTo(map)
+          );
+        }
+      }
     };
 
     if (map.isStyleLoaded()) {
       map.resize();
-      renderMarkers();
+      renderMarkersAndRoutes();
     } else {
       map.once("load", () => {
         map.resize();
-        renderMarkers();
+        renderMarkersAndRoutes();
       });
     }
   }, [filteredTrips, mapMode, selectedTrip]);
@@ -270,6 +632,8 @@ export default function LiveTrackingPage() {
   // Helper status color
   const getStatusColor = (status: TripStatus) => {
     switch (status) {
+      case "MATCHED":
+        return { text: "text-cyan-400", bg: "bg-cyan-500/10", border: "border-cyan-500/30", label: "Đã ghép tài xế" };
       case "DRIVER_ARRIVING":
         return { text: "text-amber-400", bg: "bg-amber-500/10", border: "border-amber-500/30", label: "Đang đón khách" };
       case "ARRIVED":
@@ -472,8 +836,37 @@ export default function LiveTrackingPage() {
                   <circle cx="50%" cy="50%" r="280" fill="none" stroke="#10B981" strokeWidth="1" strokeDasharray="4 4" opacity="0.15" />
                 </svg>
 
-                {/* Tactical SVG Trip Markers */}
+                {/* Tactical SVG Connecting Route Line + Trip Markers */}
                 <div className="relative w-full h-full">
+                  {selectedTrip && (
+                    <svg className="absolute inset-0 w-full h-full pointer-events-none z-10">
+                      {(() => {
+                        const drvPos = projectToCanvas(
+                          selectedTrip.driverLat || selectedTrip.pickupLat,
+                          selectedTrip.driverLng || selectedTrip.pickupLng,
+                          700,
+                          560
+                        );
+                        const pkPos = projectToCanvas(selectedTrip.pickupLat, selectedTrip.pickupLng, 700, 560);
+                        const dpPos = projectToCanvas(selectedTrip.dropoffLat, selectedTrip.dropoffLng, 700, 560);
+                        const isLeg1 = selectedTrip.status === "MATCHED" || selectedTrip.status === "DRIVER_ARRIVING";
+                        return (
+                          <>
+                            {isLeg1 ? (
+                              <>
+                                <line x1={drvPos.x} y1={drvPos.y} x2={pkPos.x} y2={pkPos.y} stroke="#f59e0b" strokeWidth="3.5" strokeLinecap="round" />
+                                <line x1={pkPos.x} y1={pkPos.y} x2={dpPos.x} y2={dpPos.y} stroke="#06b6d4" strokeWidth="2.5" strokeDasharray="6 5" opacity="0.7" />
+                              </>
+                            ) : (
+                              <line x1={drvPos.x} y1={drvPos.y} x2={dpPos.x} y2={dpPos.y} stroke="#00d285" strokeWidth="3.5" strokeLinecap="round" />
+                            )}
+                            <circle cx={pkPos.x} cy={pkPos.y} r="6" fill="#10b981" stroke="#fff" strokeWidth="2" />
+                            <circle cx={dpPos.x} cy={dpPos.y} r="6" fill="#f43f5e" stroke="#fff" strokeWidth="2" />
+                          </>
+                        );
+                      })()}
+                    </svg>
+                  )}
                   {filteredTrips.map((trip) => {
                     const lat = trip.driverLat || trip.pickupLat;
                     const lng = trip.driverLng || trip.pickupLng;
@@ -500,7 +893,11 @@ export default function LiveTrackingPage() {
                           }`}
                           style={{ backgroundColor: `${color}33`, borderColor: color }}
                         >
-                          🚗
+                          {trip.vehicleType === "ELECTRIC_MOTORBIKE"
+                            ? "🛵"
+                            : trip.vehicleType === "ELECTRIC_CAR_7SEAT"
+                            ? "🚙"
+                            : "🚗"}
                         </div>
                         <div className="hidden group-hover:block absolute bottom-8 left-1/2 -translate-x-1/2 bg-slate-900/95 border border-slate-700 px-2 py-1 rounded-md text-[10px] text-white whitespace-nowrap shadow-xl">
                           {trip.tripCode} • {trip.driver?.fullName || "Tài xế"}
@@ -578,8 +975,26 @@ export default function LiveTrackingPage() {
                   <div className="flex items-center justify-between">
                     <span className="text-slate-400">Thời gian ETA:</span>
                     <span className="text-emerald-400 font-bold font-mono">
-                      {selectedTrip.etaSeconds ? `${Math.max(1, Math.round(selectedTrip.etaSeconds / 60))} phút` : "3 phút"}
-                      {selectedTrip.distanceRemainingM ? ` (${(selectedTrip.distanceRemainingM / 1000).toFixed(1)} km)` : ""}
+                      {selectedTrip.etaSeconds != null
+                        ? (selectedTrip.etaSeconds === 0
+                            ? "0 phút (Đã tới đích)"
+                            : `${Math.max(1, Math.ceil(selectedTrip.etaSeconds / 60))} phút`)
+                        : "—"}
+                      {selectedTrip.distanceRemainingM != null ? ` (${(selectedTrip.distanceRemainingM / 1000).toFixed(2)} km)` : ""}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-400">Tọa độ Tài xế:</span>
+                    <span className="text-slate-200 font-mono text-[11px]">
+                      {selectedTrip.driverLat?.toFixed(5)}, {selectedTrip.driverLng?.toFixed(5)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-400">
+                      Hành khách ({selectedTrip.status === "IN_TRIP" ? "cùng xe" : "tại điểm đón"}):
+                    </span>
+                    <span className="text-sky-300 font-mono text-[11px]">
+                      {selectedTrip.customerLat?.toFixed(5)}, {selectedTrip.customerLng?.toFixed(5)}
                     </span>
                   </div>
                   {selectedTrip.batteryPercent != null && (
@@ -592,6 +1007,67 @@ export default function LiveTrackingPage() {
                     </div>
                   )}
                 </div>
+
+                {/* Bộ điều khiển Mô phỏng di chuyển (1 phút thực = 1 giây) */}
+                {(selectedTrip.status === "MATCHED" ||
+                  selectedTrip.status === "DRIVER_ARRIVING" ||
+                  selectedTrip.status === "IN_TRIP") && (
+                  <div className="mt-3 pt-3 border-t border-slate-800 space-y-2">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-slate-300 font-semibold">
+                        Mô phỏng di chuyển (1 phút = 1 giây)
+                      </span>
+                      <span className="font-mono text-emerald-400">
+                        {Math.round((selectedTrip.simulation?.progress ?? 0) * 100)}%
+                        {selectedTrip.simulation?.totalDemoSeconds
+                          ? ` • ${selectedTrip.simulation.elapsedDemoSeconds.toFixed(1)}s / ${selectedTrip.simulation.totalDemoSeconds.toFixed(1)}s`
+                          : ""}
+                      </span>
+                    </div>
+                    <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                      <div
+                        className="h-full bg-emerald-400 transition-all duration-300"
+                        style={{ width: `${Math.round((selectedTrip.simulation?.progress ?? 0) * 100)}%` }}
+                      />
+                    </div>
+                    {selectedTrip.simulation?.status === "ARRIVED_DESTINATION" ? (
+                      <div className="flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-semibold">
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>
+                          {selectedTrip.status === "IN_TRIP"
+                            ? "Đã tới điểm trả — chờ tài xế bấm Hoàn thành"
+                            : "Đã tới điểm đón — chờ tài xế bấm Đã đến"}
+                        </span>
+                      </div>
+                    ) : (
+                      <button
+                        onClick={() => handleToggleSimulation(selectedTrip.tripId)}
+                        disabled={togglingSimTripId === selectedTrip.tripId}
+                        className={`w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-bold transition shadow-md ${
+                          selectedTrip.simulation?.status === "RUNNING"
+                            ? "bg-amber-500 hover:bg-amber-400 text-slate-950"
+                            : "bg-emerald-500 hover:bg-emerald-400 text-slate-950"
+                        }`}
+                      >
+                        {selectedTrip.simulation?.status === "RUNNING" ? (
+                          <>
+                            <Pause className="w-4 h-4" />
+                            <span>Tạm dừng mô phỏng</span>
+                          </>
+                        ) : (
+                          <>
+                            <Play className="w-4 h-4" />
+                            <span>
+                              {(selectedTrip.simulation?.progress ?? 0) > 0
+                                ? "Tiếp tục mô phỏng"
+                                : "Chạy mô phỏng di chuyển"}
+                            </span>
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 <div className="mt-3 pt-2 border-t border-slate-800/80 flex items-center gap-2">
                   <p className="text-[11px] text-slate-400 truncate flex-1">
@@ -634,19 +1110,20 @@ export default function LiveTrackingPage() {
             <div className="flex flex-wrap gap-1.5 mb-3 text-[11px]">
               {[
                 { id: "ALL", label: "Tất cả" },
+                { id: "MATCHED", label: "Đã ghép" },
                 { id: "DRIVER_ARRIVING", label: "Đang đón" },
                 { id: "ARRIVED", label: "Đã đến" },
                 { id: "IN_TRIP", label: "Đang chở" },
               ].map((pill) => {
                 const isActive = pill.id === "ALL"
-                  ? statusFilter.length === 3
+                  ? statusFilter.length === 4
                   : statusFilter.length === 1 && statusFilter[0] === pill.id;
                 return (
                   <button
                     key={pill.id}
                     onClick={() => {
                       if (pill.id === "ALL") {
-                        setStatusFilter(["DRIVER_ARRIVING", "ARRIVED", "IN_TRIP"]);
+                        setStatusFilter(["MATCHED", "DRIVER_ARRIVING", "ARRIVED", "IN_TRIP"]);
                       } else {
                         setStatusFilter([pill.id]);
                       }
@@ -718,11 +1195,35 @@ export default function LiveTrackingPage() {
                         </div>
                       </div>
 
-                      <div className="mt-2 pt-2 border-t border-slate-800/60 flex items-center justify-between text-[11px] text-slate-400">
-                        <span className="truncate max-w-[170px]">
+                      <div className="mt-2 pt-2 border-t border-slate-800/60 flex items-center justify-between text-[11px] text-slate-400 gap-2">
+                        <span className="truncate flex-1">
                           📍 {trip.pickupAddress}
                         </span>
-                        <ChevronRight className={`w-3.5 h-3.5 transition-transform ${isSelected ? "text-emerald-400 translate-x-0.5" : "text-slate-600"}`} />
+                        {(trip.status === "MATCHED" || trip.status === "DRIVER_ARRIVING" || trip.status === "IN_TRIP") &&
+                          trip.simulation?.status !== "ARRIVED_DESTINATION" && (
+                          <button
+                            onClick={(e) => handleToggleSimulation(trip.tripId, e)}
+                            disabled={togglingSimTripId === trip.tripId}
+                            className={`px-2 py-0.5 rounded-md font-bold text-[10px] flex items-center gap-1 shrink-0 ${
+                              trip.simulation?.status === "RUNNING"
+                                ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
+                                : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+                            }`}
+                          >
+                            {trip.simulation?.status === "RUNNING" ? (
+                              <>
+                                <Pause className="w-2.5 h-2.5" />
+                                <span>Dừng</span>
+                              </>
+                            ) : (
+                              <>
+                                <Play className="w-2.5 h-2.5" />
+                                <span>Chạy</span>
+                              </>
+                            )}
+                          </button>
+                        )}
+                        <ChevronRight className={`w-3.5 h-3.5 shrink-0 transition-transform ${isSelected ? "text-emerald-400 translate-x-0.5" : "text-slate-600"}`} />
                       </div>
                     </div>
                   );

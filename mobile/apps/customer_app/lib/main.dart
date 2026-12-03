@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:core_model/core_model.dart';
 import 'package:core_network/core_network.dart';
 import 'package:core_ui/core_ui.dart';
@@ -6,8 +7,12 @@ import 'data/repositories/auth_repository.dart';
 import 'data/repositories/trip_repository.dart';
 import 'presentation/screens/auth/customer_login_screen.dart';
 import 'presentation/screens/booking/ride_booking_screen.dart';
+import 'presentation/screens/booking/searching_radar_screen.dart';
+import 'presentation/screens/trip/customer_active_trip_screen.dart';
 import 'presentation/screens/wallet/eco_store_screen.dart';
 import 'presentation/screens/wallet/wallet_screen.dart';
+
+final RouteObserver<ModalRoute<void>> customerRouteObserver = RouteObserver<ModalRoute<void>>();
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -39,6 +44,7 @@ class GreenMobilityCustomerApp extends StatelessWidget {
       title: 'Green Mobility - Khách hàng',
       debugShowCheckedModeBanner: false,
       theme: GreenTheme.darkTheme,
+      navigatorObservers: [customerRouteObserver],
       home: FutureBuilder<String?>(
         future: authRepo.checkToken(),
         builder: (context, snapshot) {
@@ -73,8 +79,11 @@ class CustomerHomeScreen extends StatefulWidget {
   State<CustomerHomeScreen> createState() => _CustomerHomeScreenState();
 }
 
-class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
+class _CustomerHomeScreenState extends State<CustomerHomeScreen>
+    with WidgetsBindingObserver, RouteAware {
   int _tabIndex = 0;
+  int _walletRefreshTick = 0;
+  int _ecoStoreRefreshTick = 0;
   late final WalletApi _walletApi;
   late final IncentiveApi _incentiveApi;
   late final CarbonApi _carbonApi;
@@ -82,10 +91,14 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   UserCarbonSummaryModel? _carbonSummary;
   IncentiveSummaryModel? _incentiveSummary;
   UserProfile? _profile;
+  TripModel? _activeTrip;
+  Timer? _activeTripWatchTimer;
+  ModalRoute<void>? _subscribedRoute;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final apiClient = widget.tripRepository.tripApi.apiClient;
     _walletApi = WalletApi(apiClient: apiClient);
     _incentiveApi = IncentiveApi(apiClient: apiClient);
@@ -93,7 +106,74 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
     _loadDashboard();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != null && route != _subscribedRoute) {
+      customerRouteObserver.unsubscribe(this);
+      customerRouteObserver.subscribe(this, route);
+      _subscribedRoute = route;
+    }
+  }
+
+  /// Được Flutter gọi tự động MỖI KHI bất kỳ màn hình nào phía trên (kể cả sau nhiều lần pushReplacement:
+  /// RideBooking -> SearchingRadar -> CustomerActiveTrip -> Payment -> ImpactReceipt) pop về Home.
+  @override
+  void didPopNext() {
+    _loadDashboard();
+  }
+
+  @override
+  void dispose() {
+    _activeTripWatchTimer?.cancel();
+    customerRouteObserver.unsubscribe(this);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  void _syncActiveTripWatcher(bool hasActive) {
+    if (hasActive) {
+      _activeTripWatchTimer ??= Timer.periodic(const Duration(seconds: 4), (_) {
+        if (mounted && _activeTrip != null) {
+          _loadActiveTrip();
+        }
+      });
+    } else {
+      _activeTripWatchTimer?.cancel();
+      _activeTripWatchTimer = null;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadActiveTrip();
+    }
+  }
+
+  Future<void> _loadActiveTrip() async {
+    try {
+      final current = await widget.tripRepository.getCurrentTrip();
+      if (!mounted) return;
+      final isOngoing = current != null &&
+          (current.status == TripStatus.requested ||
+              current.status == TripStatus.searching ||
+              current.status == TripStatus.matched ||
+              current.status == TripStatus.driverArriving ||
+              current.status == TripStatus.arrived ||
+              current.status == TripStatus.inTrip);
+      setState(() {
+        _activeTrip = isOngoing ? current : null;
+      });
+      _syncActiveTripWatcher(isOngoing);
+    } catch (_) {
+      // Nếu lỗi kiểm tra và đang không chắc trạng thái, giữ nguyên nhưng vẫn cho watcher thử lại
+    }
+  }
+
   Future<void> _loadDashboard() async {
+    await _loadActiveTrip();
     try {
       final res = await Future.wait([
         widget.authRepository.authApi.getCurrentUser(),
@@ -108,6 +188,37 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
         });
       }
     } catch (_) {}
+  }
+
+  Future<void> _openActiveTrip(TripModel trip) async {
+    // Lấy trạng thái mới nhất từ server trước khi mở lại màn hình chuyến đi
+    TripModel latestTrip = trip;
+    try {
+      latestTrip = await widget.tripRepository.getTripDetails(trip.tripId);
+    } catch (_) {}
+    if (!mounted) return;
+
+    if (latestTrip.status == TripStatus.completed || latestTrip.status == TripStatus.cancelled) {
+      await _loadDashboard();
+      return;
+    }
+
+    final isSearching = latestTrip.status == TripStatus.requested || latestTrip.status == TripStatus.searching;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => isSearching
+            ? SearchingRadarScreen(
+                trip: latestTrip,
+                tripRepository: widget.tripRepository,
+              )
+            : CustomerActiveTripScreen(
+                trip: latestTrip,
+                tripRepository: widget.tripRepository,
+              ),
+      ),
+    );
+    if (!mounted) return;
+    await _loadDashboard();
   }
 
   Future<void> _handleLogout() async {
@@ -128,8 +239,15 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   Widget build(BuildContext context) {
     final tabs = [
       _buildHomeTab(),
-      WalletScreen(walletApi: _walletApi, incentiveApi: _incentiveApi),
-      EcoStoreScreen(incentiveApi: _incentiveApi),
+      WalletScreen(
+        walletApi: _walletApi,
+        incentiveApi: _incentiveApi,
+        refreshTick: _walletRefreshTick,
+      ),
+      EcoStoreScreen(
+        incentiveApi: _incentiveApi,
+        refreshTick: _ecoStoreRefreshTick,
+      ),
       _buildAccountTab(),
     ];
 
@@ -138,7 +256,16 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
       body: IndexedStack(index: _tabIndex, children: tabs),
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _tabIndex,
-        onTap: (i) => setState(() => _tabIndex = i),
+        onTap: (i) {
+          setState(() {
+            _tabIndex = i;
+            if (i == 1) _walletRefreshTick++;
+            if (i == 2) _ecoStoreRefreshTick++;
+          });
+          if (i == 0 || i == 3) {
+            _loadDashboard();
+          }
+        },
         type: BottomNavigationBarType.fixed,
         backgroundColor: GreenColors.surfaceDark,
         selectedItemColor: GreenColors.primaryEmerald,
@@ -172,6 +299,10 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
+            if (_activeTrip != null) ...[
+              _buildActiveTripBanner(_activeTrip!),
+              const SizedBox(height: 16),
+            ],
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
@@ -192,8 +323,12 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                   ),
                   const SizedBox(height: 16),
                   ElevatedButton.icon(
-                    onPressed: () {
-                      Navigator.of(context).push(
+                    onPressed: () async {
+                      if (_activeTrip != null) {
+                        await _openActiveTrip(_activeTrip!);
+                        return;
+                      }
+                      await Navigator.of(context).push(
                         MaterialPageRoute(
                           builder: (_) => RideBookingScreen(
                             tripRepository: widget.tripRepository,
@@ -202,9 +337,17 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                           ),
                         ),
                       );
+                      if (!mounted) return;
+                      await _loadDashboard();
                     },
-                    icon: const Icon(Icons.electric_scooter, color: GreenColors.backgroundDark),
-                    label: const Text('Đặt xe điện ngay', style: TextStyle(fontWeight: FontWeight.bold, color: GreenColors.backgroundDark)),
+                    icon: Icon(
+                      _activeTrip != null ? Icons.navigation_rounded : Icons.electric_scooter,
+                      color: GreenColors.backgroundDark,
+                    ),
+                    label: Text(
+                      _activeTrip != null ? 'Quay lại chuyến đi đang chạy' : 'Đặt xe điện ngay',
+                      style: const TextStyle(fontWeight: FontWeight.bold, color: GreenColors.backgroundDark),
+                    ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: GreenColors.primaryEmerald,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -229,6 +372,115 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                 const SizedBox(width: 12),
                 _statCard('VOUCHER KHẢ DỤNG', '${_incentiveSummary?.availableVouchersCount ?? 0} mã', Colors.white),
               ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildActiveTripBanner(TripModel trip) {
+    final statusLabel = TripStatus.getLabel(trip.status);
+    final isSearching = trip.status == TripStatus.requested || trip.status == TripStatus.searching;
+    final accentColor = trip.status == TripStatus.arrived
+        ? GreenColors.electricCyan
+        : (trip.status == TripStatus.inTrip ? GreenColors.accentGold : GreenColors.primaryEmerald);
+
+    return InkWell(
+      onTap: () => _openActiveTrip(trip),
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: GreenColors.surfaceDark,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: accentColor, width: 1.5),
+          boxShadow: [
+            BoxShadow(
+              color: accentColor.withValues(alpha: 0.18),
+              blurRadius: 14,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: accentColor.withValues(alpha: 0.16),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    isSearching ? Icons.radar_rounded : Icons.electric_car_rounded,
+                    color: accentColor,
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'CHUYẾN ĐI ĐANG DIỄN RA • #${trip.tripCode}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: accentColor,
+                          letterSpacing: 0.4,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        statusLabel,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right_rounded, color: accentColor, size: 26),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Đón: ${trip.pickupAddress}',
+              style: const TextStyle(fontSize: 12, color: GreenColors.textSecondary),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 2),
+            Text(
+              'Đến: ${trip.dropoffAddress}',
+              style: const TextStyle(fontSize: 12, color: GreenColors.textSecondary),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () => _openActiveTrip(trip),
+                icon: const Icon(Icons.open_in_new_rounded, size: 18, color: GreenColors.backgroundDark),
+                label: Text(
+                  isSearching ? 'XEM TIẾN TRÌNH TÌM TÀI XẾ' : 'QUAY LẠI THEO DÕI CHUYẾN ĐI',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: GreenColors.backgroundDark),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: accentColor,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  padding: const EdgeInsets.symmetric(vertical: 11),
+                ),
+              ),
             ),
           ],
         ),

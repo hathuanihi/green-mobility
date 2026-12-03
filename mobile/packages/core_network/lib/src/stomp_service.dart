@@ -6,14 +6,29 @@ import 'package:stomp_dart_client/stomp.dart';
 import 'package:stomp_dart_client/stomp_config.dart';
 import 'package:stomp_dart_client/stomp_frame.dart';
 
-/// Dịch vụ quản lý kết nối thời gian thực WebSocket qua STOMP Protocol
+class _ManagedSubscription {
+  final String destination;
+  final void Function(StompFrame) callback;
+  void Function({Map<String, String>? unsubscribeHeaders})? activeUnsub;
+  bool cancelled = false;
+
+  _ManagedSubscription({
+    required this.destination,
+    required this.callback,
+  });
+}
+
+/// Dịch vụ quản lý kết nối thời gian thực WebSocket qua STOMP Protocol.
+/// Hỗ trợ hàng đợi đăng ký (subscription queue): mọi subscribe gọi trước khi STOMP kết nối xong
+/// hoặc khi tự reconnect đều được tự động gắn lại ngay trong _onConnect.
 class StompService {
   StompClient? _client;
   bool _isConnected = false;
   int _retryCount = 0;
-  static const int maxRetries = 3;
+  static const int maxRetries = 5;
   String? _lastWsUrl;
   String? _lastJwtToken;
+  final List<_ManagedSubscription> _subscriptions = [];
 
   final ValueNotifier<bool> connectionStateNotifier = ValueNotifier<bool>(false);
 
@@ -34,6 +49,7 @@ class StompService {
     final token = _lastJwtToken!.startsWith('Bearer ') ? _lastJwtToken! : 'Bearer $_lastJwtToken';
     final headers = {'Authorization': token};
 
+    _client?.deactivate();
     _client = StompClient(
       config: StompConfig(
         url: _lastWsUrl!,
@@ -54,12 +70,27 @@ class StompService {
     _isConnected = true;
     _retryCount = 0;
     connectionStateNotifier.value = true;
-    debugPrint('[StompService] STOMP kết nối thành công.');
+    debugPrint('[StompService] STOMP kết nối thành công. Đang gắn ${_subscriptions.length} kênh...');
+    for (final sub in List<_ManagedSubscription>.from(_subscriptions)) {
+      if (!sub.cancelled && _client != null) {
+        try {
+          sub.activeUnsub = _client!.subscribe(
+            destination: sub.destination,
+            callback: sub.callback,
+          );
+        } catch (e) {
+          debugPrint('[StompService] Lỗi đăng ký kênh ${sub.destination}: $e');
+        }
+      }
+    }
   }
 
   void _onDisconnect(StompFrame frame) {
     _isConnected = false;
     connectionStateNotifier.value = false;
+    for (final sub in _subscriptions) {
+      sub.activeUnsub = null;
+    }
     debugPrint('[StompService] STOMP đã ngắt kết nối.');
   }
 
@@ -88,29 +119,50 @@ class StompService {
     }
   }
 
+  void Function({Map<String, String>? unsubscribeHeaders}) _registerSubscription(
+    String destination,
+    void Function(StompFrame) callback,
+  ) {
+    final managed = _ManagedSubscription(destination: destination, callback: callback);
+    _subscriptions.add(managed);
+
+    if (_client != null && _isConnected) {
+      try {
+        managed.activeUnsub = _client!.subscribe(
+          destination: destination,
+          callback: callback,
+        );
+      } catch (e) {
+        debugPrint('[StompService] Sẽ tự đăng ký lại $destination khi kết nối xong: $e');
+      }
+    }
+
+    return ({Map<String, String>? unsubscribeHeaders}) {
+      managed.cancelled = true;
+      _subscriptions.remove(managed);
+      try {
+        managed.activeUnsub?.call(unsubscribeHeaders: unsubscribeHeaders);
+      } catch (_) {}
+      managed.activeUnsub = null;
+    };
+  }
+
   /// Đăng ký lắng nghe một topic STOMP bất kỳ dưới dạng Stream JSON
   Stream<Map<String, dynamic>> subscribe(String destination) {
     final controller = StreamController<Map<String, dynamic>>();
-    void Function({Map<String, String>? unsubscribeHeaders})? unsub;
-
-    if (_client != null && _isConnected) {
-      unsub = _client!.subscribe(
-        destination: destination,
-        callback: (StompFrame frame) {
-          if (frame.body != null && !controller.isClosed) {
-            try {
-              final data = jsonDecode(frame.body!) as Map<String, dynamic>;
-              controller.add(data);
-            } catch (e) {
-              debugPrint('[StompService] Lỗi parse message từ $destination: $e');
-            }
-          }
-        },
-      );
-    }
+    final unsub = _registerSubscription(destination, (StompFrame frame) {
+      if (frame.body != null && !controller.isClosed) {
+        try {
+          final data = jsonDecode(frame.body!) as Map<String, dynamic>;
+          controller.add(data);
+        } catch (e) {
+          debugPrint('[StompService] Lỗi parse message từ $destination: $e');
+        }
+      }
+    });
 
     controller.onCancel = () {
-      unsub?.call();
+      unsub();
       controller.close();
     };
 
@@ -122,20 +174,16 @@ class StompService {
     String driverId,
     Function(DriverLocationModel) onMessage,
   ) {
-    if (_client == null) return null;
-    return _client!.subscribe(
-      destination: '/topic/driver-location/$driverId',
-      callback: (StompFrame frame) {
-        if (frame.body != null) {
-          try {
-            final data = jsonDecode(frame.body!) as Map<String, dynamic>;
-            onMessage(DriverLocationModel.fromJson(data));
-          } catch (e) {
-            debugPrint('[StompService] Lỗi parse DriverLocationModel: $e');
-          }
+    return _registerSubscription('/topic/driver-location/$driverId', (StompFrame frame) {
+      if (frame.body != null) {
+        try {
+          final data = jsonDecode(frame.body!) as Map<String, dynamic>;
+          onMessage(DriverLocationModel.fromJson(data));
+        } catch (e) {
+          debugPrint('[StompService] Lỗi parse DriverLocationModel: $e');
         }
-      },
-    );
+      }
+    });
   }
 
   /// Lắng nghe cập nhật trạng thái chuyến xe (MATCHED, DRIVER_ARRIVING, ARRIVED, IN_TRIP, COMPLETED, CANCELLED)
@@ -143,20 +191,33 @@ class StompService {
     String tripId,
     Function(TripStatusUpdateModel) onMessage,
   ) {
-    if (_client == null) return null;
-    return _client!.subscribe(
-      destination: '/topic/trip/$tripId',
-      callback: (StompFrame frame) {
-        if (frame.body != null) {
-          try {
-            final data = jsonDecode(frame.body!) as Map<String, dynamic>;
-            onMessage(TripStatusUpdateModel.fromJson(data));
-          } catch (e) {
-            debugPrint('[StompService] Lỗi parse TripStatusUpdateModel: $e');
-          }
+    return _registerSubscription('/topic/trip/$tripId', (StompFrame frame) {
+      if (frame.body != null) {
+        try {
+          final data = jsonDecode(frame.body!) as Map<String, dynamic>;
+          onMessage(TripStatusUpdateModel.fromJson(data));
+        } catch (e) {
+          debugPrint('[StompService] Lỗi parse TripStatusUpdateModel: $e');
         }
-      },
-    );
+      }
+    });
+  }
+
+  /// Lắng nghe trạng thái mô phỏng di chuyển (1 phút = 1 giây) theo thời gian thực
+  void Function({Map<String, String>? unsubscribeHeaders})? subscribeTripSimulation(
+    String tripId,
+    Function(TripSimulationStatusModel) onMessage,
+  ) {
+    return _registerSubscription('/topic/trip/$tripId/simulation', (StompFrame frame) {
+      if (frame.body != null) {
+        try {
+          final data = jsonDecode(frame.body!) as Map<String, dynamic>;
+          onMessage(TripSimulationStatusModel.fromJson(data));
+        } catch (e) {
+          debugPrint('[StompService] Lỗi parse TripSimulationStatusModel: $e');
+        }
+      }
+    });
   }
 
   /// Tài xế gửi cập nhật vị trí GPS lên server qua kênh /app/driver/location-update
@@ -173,6 +234,11 @@ class StompService {
 
   /// Ngắt kết nối STOMP
   void disconnect() {
+    for (final sub in _subscriptions) {
+      sub.cancelled = true;
+      sub.activeUnsub = null;
+    }
+    _subscriptions.clear();
     _client?.deactivate();
     _client = null;
     _isConnected = false;

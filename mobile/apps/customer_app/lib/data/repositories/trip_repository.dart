@@ -14,6 +14,10 @@ class TripRepository {
     return await tripApi.requestTrip(request);
   }
 
+  Future<TripModel?> getCurrentTrip() async {
+    return await tripApi.getCurrentTrip();
+  }
+
   Future<TripModel> getTripDetails(String tripId) async {
     return await tripApi.getTripDetails(tripId);
   }
@@ -24,6 +28,10 @@ class TripRepository {
 
   Future<TripTrackingModel> getTracking(String tripId) async {
     return await tripApi.getTracking(tripId);
+  }
+
+  Future<TripSimulationStatusModel> getTripSimulation(String tripId) async {
+    return await tripApi.getTripSimulation(tripId);
   }
 
   Future<RoutingResultModel> getRoute(String tripId) async {

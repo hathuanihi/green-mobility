@@ -1,22 +1,17 @@
 import 'dart:async';
-import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:core_model/core_model.dart';
 import '../../data/repositories/driver_repository.dart';
 
+/// Dịch vụ trực tuyến của tài xế:
+/// - KHÔNG tự động gửi / thay đổi tọa độ GPS (tọa độ được cập nhật thủ công qua Swagger).
+/// - Chỉ lắng nghe cuốc xe điều phối mới (/driver/trips/dispatch/pending) và đọc lại tọa độ mới nhất từ server để hiển thị.
 class LocationPingService {
   final DriverRepository driverRepository;
-  Timer? _pingTimer;
   Timer? _dispatchTimer;
+  Timer? _locationReadTimer;
   bool _isRunning = false;
   bool _isShowingDispatchModal = false;
-
-  // Starting location: Center of District 1, Ho Chi Minh City
-  double _currentLat = 10.776530;
-  double _currentLng = 106.700981;
-  int _batteryPercent = 94;
-  double _heading = 45.0;
-  double _speedKmh = 28.5;
 
   final ValueNotifier<DriverLocationPingModel?> lastPingNotifier = ValueNotifier(null);
   final ValueNotifier<bool> isPingingNotifier = ValueNotifier(false);
@@ -40,29 +35,36 @@ class LocationPingService {
     _isRunning = true;
     isPingingNotifier.value = true;
 
-    // Send initial ping immediately
-    _sendPing();
-
-    // Ping location every 5 seconds
-    _pingTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-      _simulateMovement();
-      _sendPing();
+    // Chỉ đọc tọa độ hiện tại từ server (nếu đã set bằng Swagger), KHÔNG gửi ping tự động
+    _fetchLatestLocationReadOnly();
+    _locationReadTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+      _fetchLatestLocationReadOnly();
     });
 
-    // Check for incoming dispatches every 2 seconds when online
+    // Kiểm tra yêu cầu điều phối cuốc xe mới mỗi 2 giây khi đang trực tuyến
     _dispatchTimer = Timer.periodic(const Duration(seconds: 2), (_) {
       _checkForDispatch();
     });
   }
 
   void stop() {
-    _pingTimer?.cancel();
-    _pingTimer = null;
+    _locationReadTimer?.cancel();
+    _locationReadTimer = null;
     _dispatchTimer?.cancel();
     _dispatchTimer = null;
     _isRunning = false;
     isPingingNotifier.value = false;
     clearIncomingDispatch();
+  }
+
+  Future<void> _fetchLatestLocationReadOnly() async {
+    if (!_isRunning) return;
+    try {
+      final latest = await driverRepository.getLatestLocation();
+      if (_isRunning) {
+        lastPingNotifier.value = latest;
+      }
+    } catch (_) {}
   }
 
   Future<void> _checkForDispatch() async {
@@ -77,46 +79,10 @@ class LocationPingService {
     }
   }
 
-
-  void _simulateMovement() {
-    // Add small delta (~20-50 meters)
-    final random = Random();
-    final latDelta = (random.nextDouble() - 0.5) * 0.0004;
-    final lngDelta = (random.nextDouble() - 0.5) * 0.0004;
-
-    _currentLat += latDelta;
-    _currentLng += lngDelta;
-    _heading = (random.nextDouble() * 360).roundToDouble();
-    _speedKmh = 20.0 + random.nextDouble() * 20.0; // 20 - 40 km/h
-
-    // Battery decreases by 1% every 200 ticks
-    if (random.nextInt(100) < 5 && _batteryPercent > 15) {
-      _batteryPercent -= 1;
-    }
-  }
-
-  Future<void> _sendPing() async {
-    final ping = DriverLocationPingModel(
-      lat: double.parse(_currentLat.toStringAsFixed(6)),
-      lng: double.parse(_currentLng.toStringAsFixed(6)),
-      speedKmh: double.parse(_speedKmh.toStringAsFixed(1)),
-      bearing: _heading,
-      batteryPercent: _batteryPercent,
-    );
-
-    try {
-      await driverRepository.pingLocation(ping);
-      lastPingNotifier.value = ping;
-    } catch (e) {
-      // In case of network interruption or server offline, log debug
-      debugPrint('Location ping warning: $e');
-      lastPingNotifier.value = ping; // Keep last local state
-    }
-  }
-
   void dispose() {
     stop();
     lastPingNotifier.dispose();
     isPingingNotifier.dispose();
+    incomingDispatchNotifier.dispose();
   }
 }

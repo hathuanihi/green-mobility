@@ -5,8 +5,13 @@ import 'package:flutter/material.dart';
 
 class EcoStoreScreen extends StatefulWidget {
   final IncentiveApi incentiveApi;
+  final int refreshTick;
 
-  const EcoStoreScreen({super.key, required this.incentiveApi});
+  const EcoStoreScreen({
+    super.key,
+    required this.incentiveApi,
+    this.refreshTick = 0,
+  });
 
   @override
   State<EcoStoreScreen> createState() => _EcoStoreScreenState();
@@ -31,13 +36,23 @@ class _EcoStoreScreenState extends State<EcoStoreScreen>
   }
 
   @override
+  void didUpdateWidget(covariant EcoStoreScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshTick != widget.refreshTick) {
+      _loadData(silent: true);
+    }
+  }
+
+  @override
   void dispose() {
     _tabController.dispose();
     super.dispose();
   }
 
-  Future<void> _loadData() async {
-    setState(() => _isLoading = true);
+  Future<void> _loadData({bool silent = false}) async {
+    if (!silent) {
+      setState(() => _isLoading = true);
+    }
     try {
       final results = await Future.wait([
         widget.incentiveApi.getSummary(),

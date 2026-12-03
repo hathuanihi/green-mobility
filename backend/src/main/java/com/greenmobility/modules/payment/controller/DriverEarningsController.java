@@ -65,7 +65,7 @@ public class DriverEarningsController {
     }
 
     @Operation(summary = "Tài xế xác nhận đã thu tiền mặt từ khách hàng")
-    @PostMapping("/trips/{tripId}/cash-collected")
+    @PostMapping({"/trips/{tripId}/cash-collected", "/trips/{tripId}/confirm-cash"})
     public ResponseEntity<ApiResponse<Void>> confirmCashCollected(
             @AuthenticationPrincipal UserPrincipal currentUser,
             @PathVariable UUID tripId,

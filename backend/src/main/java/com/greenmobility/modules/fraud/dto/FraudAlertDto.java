@@ -15,6 +15,9 @@ public class FraudAlertDto {
     private String driverName;
     private String driverPhone;
     private String vehiclePlate;
+    private String driverAccountStatus;
+    private Boolean driverShiftActive;
+    private Boolean carbonWalletFrozen;
     private String alertType;
     private BigDecimal riskScore;
     private String details;
@@ -72,6 +75,15 @@ public class FraudAlertDto {
 
     public String getVehiclePlate() { return vehiclePlate; }
     public void setVehiclePlate(String vehiclePlate) { this.vehiclePlate = vehiclePlate; }
+
+    public String getDriverAccountStatus() { return driverAccountStatus; }
+    public void setDriverAccountStatus(String driverAccountStatus) { this.driverAccountStatus = driverAccountStatus; }
+
+    public Boolean getDriverShiftActive() { return driverShiftActive; }
+    public void setDriverShiftActive(Boolean driverShiftActive) { this.driverShiftActive = driverShiftActive; }
+
+    public Boolean getCarbonWalletFrozen() { return carbonWalletFrozen; }
+    public void setCarbonWalletFrozen(Boolean carbonWalletFrozen) { this.carbonWalletFrozen = carbonWalletFrozen; }
 
     public String getAlertType() { return alertType; }
     public void setAlertType(String alertType) { this.alertType = alertType; }

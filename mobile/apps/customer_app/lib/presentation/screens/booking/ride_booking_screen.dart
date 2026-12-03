@@ -6,6 +6,7 @@ import 'package:core_ui/core_ui.dart';
 import '../../../data/repositories/auth_repository.dart';
 import '../../../data/repositories/trip_repository.dart';
 import '../auth/customer_login_screen.dart';
+import 'place_search_sheet.dart';
 import 'searching_radar_screen.dart';
 
 class RideBookingScreen extends StatefulWidget {
@@ -27,6 +28,7 @@ class RideBookingScreen extends StatefulWidget {
 class _RideBookingScreenState extends State<RideBookingScreen> {
   late PresetLocation _selectedPickup;
   late PresetLocation _selectedDropoff;
+  late final MapApi _mapApi;
 
   String _selectedVehicleType = VehicleTypes.electricMotorbike;
   String _selectedPaymentMethod = PaymentMethod.cash.value;
@@ -43,10 +45,43 @@ class _RideBookingScreenState extends State<RideBookingScreen> {
   @override
   void initState() {
     super.initState();
+    _mapApi = MapApi(apiClient: widget.tripRepository.tripApi.apiClient);
     _selectedPickup = PresetLocation.benThanh;
     _selectedDropoff = PresetLocation.landmark81;
     _loadEstimate();
     _loadAvailableVouchers();
+  }
+
+  Future<void> _openPlaceSearch({required bool isPickup}) async {
+    final picked = await PlaceSearchSheet.show(
+      context,
+      title: isPickup ? 'Chọn Điểm đón khách' : 'Chọn Điểm đến',
+      hintText: isPickup ? 'Nhập địa chỉ đón (VD: Trường ĐH CNTT UIT...)' : 'Bạn muốn đi đâu? (VD: Sân bay Tân Sơn Nhất...)',
+      accentColor: isPickup ? GreenColors.primaryEmerald : GreenColors.electricCyan,
+      pinIcon: isPickup ? Icons.radio_button_checked : Icons.location_on,
+      mapApi: _mapApi,
+      showCurrentLocation: isPickup,
+    );
+
+    if (picked != null && mounted) {
+      setState(() {
+        if (isPickup) {
+          _selectedPickup = picked;
+        } else {
+          _selectedDropoff = picked;
+        }
+      });
+      _loadEstimate();
+    }
+  }
+
+  void _swapLocations() {
+    setState(() {
+      final temp = _selectedPickup;
+      _selectedPickup = _selectedDropoff;
+      _selectedDropoff = temp;
+    });
+    _loadEstimate();
   }
 
   Future<void> _loadAvailableVouchers() async {
@@ -229,102 +264,110 @@ class _RideBookingScreenState extends State<RideBookingScreen> {
               ),
               const SizedBox(height: 16),
 
-              // Origin & Destination Inputs Card
+              // Origin & Destination Inputs Card (Tự nhập địa điểm qua Goong Places + Gợi ý nhanh)
               Container(
-                padding: const EdgeInsets.all(18),
+                padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
                   color: GreenColors.surfaceDark,
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(color: GreenColors.cardBorder),
                 ),
-                child: Column(
+                child: Row(
                   children: [
-                    // Pickup selector
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Padding(
-                          padding: EdgeInsets.only(top: 8.0),
-                          child: Icon(Icons.radio_button_checked, color: GreenColors.primaryEmerald, size: 20),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text('ĐIỂM ĐÓN', style: TextStyle(fontSize: 10, color: Colors.white54, fontWeight: FontWeight.bold)),
-                              const SizedBox(height: 2),
-                              DropdownButton<PresetLocation>(
-                                value: _selectedPickup,
-                                isExpanded: true,
-                                underline: const SizedBox(),
-                                dropdownColor: GreenColors.surfaceDark,
-                                items: PresetLocation.all.map((loc) {
-                                  return DropdownMenuItem(
-                                    value: loc,
-                                    child: Text(
-                                      loc.title,
-                                      style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600),
+                    Expanded(
+                      child: Column(
+                        children: [
+                          // Pickup field
+                          InkWell(
+                            onTap: () => _openPlaceSearch(isPickup: true),
+                            borderRadius: BorderRadius.circular(12),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.radio_button_checked, color: GreenColors.primaryEmerald, size: 20),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          'ĐIỂM ĐÓN (NHẤN ĐỂ NHẬP ĐỊA CHỈ)',
+                                          style: TextStyle(fontSize: 10, color: Colors.white54, fontWeight: FontWeight.bold),
+                                        ),
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          _selectedPickup.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600),
+                                        ),
+                                        Text(
+                                          _selectedPickup.address,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(color: GreenColors.textSecondary, fontSize: 11),
+                                        ),
+                                      ],
                                     ),
-                                  );
-                                }).toList(),
-                                onChanged: (val) {
-                                  if (val != null) {
-                                    setState(() {
-                                      _selectedPickup = val;
-                                    });
-                                    _loadEstimate();
-                                  }
-                                },
+                                  ),
+                                  const Icon(Icons.search_rounded, color: Colors.white38, size: 18),
+                                ],
                               ),
-                            ],
+                            ),
                           ),
-                        ),
-                      ],
+                          const Divider(height: 16, color: Colors.white12),
+                          // Dropoff field
+                          InkWell(
+                            onTap: () => _openPlaceSearch(isPickup: false),
+                            borderRadius: BorderRadius.circular(12),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.location_on, color: GreenColors.electricCyan, size: 20),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          'ĐIỂM ĐẾN (NHẤN ĐỂ NHẬP ĐỊA CHỈ)',
+                                          style: TextStyle(fontSize: 10, color: Colors.white54, fontWeight: FontWeight.bold),
+                                        ),
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          _selectedDropoff.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600),
+                                        ),
+                                        Text(
+                                          _selectedDropoff.address,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(color: GreenColors.textSecondary, fontSize: 11),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const Icon(Icons.search_rounded, color: Colors.white38, size: 18),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                    const Divider(height: 20, color: Colors.white12),
-                    // Dropoff selector
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Padding(
-                          padding: EdgeInsets.only(top: 8.0),
-                          child: Icon(Icons.location_on, color: GreenColors.electricCyan, size: 20),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text('ĐIỂM ĐẾN', style: TextStyle(fontSize: 10, color: Colors.white54, fontWeight: FontWeight.bold)),
-                              const SizedBox(height: 2),
-                              DropdownButton<PresetLocation>(
-                                value: _selectedDropoff,
-                                isExpanded: true,
-                                underline: const SizedBox(),
-                                dropdownColor: GreenColors.surfaceDark,
-                                items: PresetLocation.all.map((loc) {
-                                  return DropdownMenuItem(
-                                    value: loc,
-                                    child: Text(
-                                      loc.title,
-                                      style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600),
-                                    ),
-                                  );
-                                }).toList(),
-                                onChanged: (val) {
-                                  if (val != null) {
-                                    setState(() {
-                                      _selectedDropoff = val;
-                                    });
-                                    _loadEstimate();
-                                  }
-                                },
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+                    const SizedBox(width: 8),
+                    IconButton(
+                      onPressed: _swapLocations,
+                      tooltip: 'Đổi chiều đón - đến',
+                      style: IconButton.styleFrom(
+                        backgroundColor: Colors.white10,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      icon: const Icon(Icons.swap_vert_rounded, color: GreenColors.electricCyan, size: 20),
                     ),
                   ],
                 ),
@@ -340,8 +383,15 @@ class _RideBookingScreenState extends State<RideBookingScreen> {
 
               ...VehicleTypes.options.map((opt) {
                 final isSelected = _selectedVehicleType == opt.code;
-                final fareEst = opt.calculateFare(5.4);
-                final co2Est = opt.calculateCo2Saved(5.4);
+                final activeDistanceKm = _currentEstimate?.distanceKm ?? 5.4;
+                final fareEst = isSelected && _currentEstimate != null
+                    ? (_currentEstimate!.finalAmountVnd > 0
+                        ? _currentEstimate!.finalAmountVnd
+                        : _currentEstimate!.fareAmountVnd)
+                    : opt.calculateFare(activeDistanceKm);
+                final co2Est = isSelected && _currentEstimate?.carbonEstimate != null
+                    ? _currentEstimate!.carbonEstimate!.co2SavedGrams
+                    : opt.calculateCo2Saved(activeDistanceKm);
 
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 10.0),

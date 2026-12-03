@@ -210,22 +210,20 @@ export default function EmissionFactorsPage() {
           <div className="flex items-center gap-2">
             <button
               onClick={() => setActiveTab("MATRIX")}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm transition ${
-                activeTab === "MATRIX"
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm transition ${activeTab === "MATRIX"
                   ? "bg-emerald-500 text-white shadow-lg shadow-emerald-500/20"
                   : "bg-slate-800 text-slate-400 hover:text-white"
-              }`}
+                }`}
             >
               <Sliders className="w-4 h-4" />
               Ma trận Hệ số Chuẩn ({factors.length})
             </button>
             <button
               onClick={() => setActiveTab("SIMULATOR")}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm transition ${
-                activeTab === "SIMULATOR"
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm transition ${activeTab === "SIMULATOR"
                   ? "bg-emerald-500 text-white shadow-lg shadow-emerald-500/20"
                   : "bg-slate-800 text-slate-400 hover:text-white"
-              }`}
+                }`}
             >
               <Calculator className="w-4 h-4" />
               Carbon Sandbox Simulator
@@ -297,19 +295,18 @@ export default function EmissionFactorsPage() {
                 <button
                   key={cat}
                   onClick={() => setSelectedCategoryFilter(cat)}
-                  className={`text-xs px-3 py-1.5 rounded-lg font-medium transition ${
-                    selectedCategoryFilter === cat
+                  className={`text-xs px-3 py-1.5 rounded-lg font-medium transition ${selectedCategoryFilter === cat
                       ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/40"
                       : "bg-slate-900 text-slate-400 border border-slate-800 hover:text-white"
-                  }`}
+                    }`}
                 >
                   {cat === "ALL"
                     ? "Tất cả"
                     : cat === "MOTORBIKE"
-                    ? "Xe máy (2 bánh)"
-                    : cat === "4SEAT"
-                    ? "Ô tô 4 chỗ"
-                    : "Ô tô 7 chỗ"}
+                      ? "Xe máy (2 bánh)"
+                      : cat === "4SEAT"
+                        ? "Ô tô 4 chỗ"
+                        : "Ô tô 7 chỗ"}
                 </button>
               ))}
             </div>
@@ -354,13 +351,12 @@ export default function EmissionFactorsPage() {
                           <tr key={factor.id} className="hover:bg-slate-800/40 transition">
                             <td className="py-4 px-4 font-sans font-medium text-white flex items-center gap-2.5">
                               <div
-                                className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                                  isMotorbike
+                                className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${isMotorbike
                                     ? "bg-teal-500/10 text-teal-400 border border-teal-500/30"
                                     : is7Seat
-                                    ? "bg-indigo-500/10 text-indigo-400 border border-indigo-500/30"
-                                    : "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
-                                }`}
+                                      ? "bg-indigo-500/10 text-indigo-400 border border-indigo-500/30"
+                                      : "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
+                                  }`}
                               >
                                 <Zap className="w-4 h-4" />
                               </div>
@@ -369,8 +365,8 @@ export default function EmissionFactorsPage() {
                                   {isMotorbike
                                     ? "Xe máy điện (E-Bike)"
                                     : is7Seat
-                                    ? "Ô tô điện 7 chỗ (E-SUV)"
-                                    : "Ô tô điện 4 chỗ (E-Car)"}
+                                      ? "Ô tô điện 7 chỗ (E-SUV)"
+                                      : "Ô tô điện 4 chỗ (E-Car)"}
                                 </span>
                                 <span className="text-[11px] text-slate-500 font-mono">
                                   {factor.vehicleCategory}
@@ -407,11 +403,10 @@ export default function EmissionFactorsPage() {
                             <td className="py-4 px-4 text-center">
                               <button
                                 onClick={() => handleToggleStatus(factor)}
-                                className={`inline-flex items-center gap-1 text-[11px] font-sans font-semibold px-2.5 py-1 rounded-full transition ${
-                                  factor.isActive
+                                className={`inline-flex items-center gap-1 text-[11px] font-sans font-semibold px-2.5 py-1 rounded-full transition ${factor.isActive
                                     ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
                                     : "bg-slate-800 text-slate-500 border border-slate-700"
-                                }`}
+                                  }`}
                               >
                                 <Power className="w-3 h-3" />
                                 {factor.isActive ? "Đang áp dụng" : "Đã tắt"}
@@ -439,7 +434,7 @@ export default function EmissionFactorsPage() {
             <div className="bg-slate-900/50 rounded-2xl border border-slate-800/80 p-5 text-xs text-slate-400 space-y-2">
               <div className="flex items-center gap-2 text-emerald-400 font-semibold text-sm">
                 <Info className="w-4 h-4" />
-                Công thức Tính toán Giảm Phát thải Ròng Chuẩn Sprint 4
+                Công thức Tính toán Giảm Phát thải Ròng
               </div>
               <p className="font-mono text-slate-300">
                 ΔE_CO2 = d_actual × [ EF_baseline - ( SEC × EF_grid ) ]
@@ -697,11 +692,10 @@ export default function EmissionFactorsPage() {
 
             {saveMessage && (
               <div
-                className={`p-3 rounded-xl text-xs flex items-center gap-2 ${
-                  saveMessage.type === "success"
+                className={`p-3 rounded-xl text-xs flex items-center gap-2 ${saveMessage.type === "success"
                     ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
                     : "bg-rose-500/15 text-rose-300 border border-rose-500/30"
-                }`}
+                  }`}
               >
                 {saveMessage.type === "success" ? (
                   <CheckCircle2 className="w-4 h-4 shrink-0" />

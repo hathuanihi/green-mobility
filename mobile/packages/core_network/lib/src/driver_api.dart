@@ -99,24 +99,36 @@ class DriverApi {
       ),
     });
 
-    final response = await apiClient.dio.post(
-      '/driver/shift/face-verify',
-      data: formData,
-      options: Options(
-        headers: {
-          'Content-Type': 'multipart/form-data',
-        },
-      ),
-    );
-
-    final responseData = response.data;
-    if (responseData is Map<String, dynamic> && responseData['data'] != null) {
-      return FaceVerifyResult.fromJson(
-        responseData['data'],
-        defaultMessage: responseData['message']?.toString(),
+    try {
+      final response = await apiClient.dio.post(
+        '/driver/shift/face-verify',
+        data: formData,
+        options: Options(
+          headers: {
+            'Content-Type': 'multipart/form-data',
+          },
+        ),
       );
+
+      final responseData = response.data;
+      if (responseData is Map<String, dynamic> && responseData['data'] != null) {
+        return FaceVerifyResult.fromJson(
+          responseData['data'],
+          defaultMessage: responseData['message']?.toString(),
+        );
+      }
+      throw Exception('Xác thực khuôn mặt thất bại');
+    } on DioException catch (e) {
+      final responseData = e.response?.data;
+      if (responseData is Map<String, dynamic> &&
+          responseData['data'] is Map<String, dynamic>) {
+        return FaceVerifyResult.fromJson(
+          responseData['data'] as Map<String, dynamic>,
+          defaultMessage: responseData['message']?.toString() ?? ApiClient.extractErrorMessage(e),
+        );
+      }
+      rethrow;
     }
-    throw Exception('Xác thực khuôn mặt thất bại');
   }
 
   /// Đồng bộ vị trí GPS và % pin xe điện lên hệ thống Matching
@@ -125,6 +137,29 @@ class DriverApi {
       '/driver/location/ping',
       data: ping.toJson(),
     );
+  }
+
+  /// Đọc tọa độ mới nhất của tài xế đã cập nhật (qua Swagger) — chỉ đọc, không ghi đè
+  Future<DriverLocationPingModel?> getLatestLocation() async {
+    try {
+      final response = await apiClient.dio.get('/driver/location/latest');
+      final responseData = response.data;
+      if (responseData is Map<String, dynamic> && responseData['data'] is Map<String, dynamic>) {
+        final d = responseData['data'] as Map<String, dynamic>;
+        final lat = double.tryParse(d['lat']?.toString() ?? '');
+        final lng = double.tryParse(d['lng']?.toString() ?? '');
+        if (lat != null && lng != null) {
+          return DriverLocationPingModel(
+            lat: lat,
+            lng: lng,
+            speedKmh: double.tryParse(d['speed']?.toString() ?? '0') ?? 0.0,
+            bearing: double.tryParse(d['bearing']?.toString() ?? '0') ?? 0.0,
+            batteryPercent: int.tryParse(d['batteryPercent']?.toString() ?? '94') ?? 94,
+          );
+        }
+      }
+    } catch (_) {}
+    return null;
   }
 
   /// Tài xế chấp nhận cuốc xe trong vòng 15 giây đếm ngược
@@ -186,34 +221,55 @@ class DriverApi {
     throw Exception('Không thể bắt đầu di chuyển đón khách');
   }
 
+  String _extractErrorMessage(DioException e, String fallback) {
+    final data = e.response?.data;
+    if (data is Map<String, dynamic>) {
+      final msg = data['message']?.toString();
+      if (msg != null && msg.trim().isNotEmpty) return msg.trim();
+    }
+    return fallback;
+  }
+
   /// Tài xế xác nhận đã đến điểm đón (Arrived at Pickup)
   Future<DriverArriveModel> arriveAtPickup(String tripId) async {
-    final response = await apiClient.dio.post('/driver/trips/$tripId/arrive');
-    final responseData = response.data;
-    if (responseData is Map<String, dynamic> && responseData['data'] != null) {
-      return DriverArriveModel.fromJson(responseData['data'] as Map<String, dynamic>);
+    try {
+      final response = await apiClient.dio.post('/driver/trips/$tripId/arrive');
+      final responseData = response.data;
+      if (responseData is Map<String, dynamic> && responseData['data'] != null) {
+        return DriverArriveModel.fromJson(responseData['data'] as Map<String, dynamic>);
+      }
+      throw Exception('Không thể xác nhận đã đến điểm đón');
+    } on DioException catch (e) {
+      throw Exception(_extractErrorMessage(e, 'Không thể xác nhận đã đến điểm đón'));
     }
-    throw Exception('Không thể xác nhận đã đến điểm đón');
   }
 
   /// Tài xế bắt đầu chuyến đi khi khách đã lên xe
   Future<DriverStartTripModel> startTrip(String tripId) async {
-    final response = await apiClient.dio.post('/driver/trips/$tripId/start-trip');
-    final responseData = response.data;
-    if (responseData is Map<String, dynamic> && responseData['data'] != null) {
-      return DriverStartTripModel.fromJson(responseData['data'] as Map<String, dynamic>);
+    try {
+      final response = await apiClient.dio.post('/driver/trips/$tripId/start-trip');
+      final responseData = response.data;
+      if (responseData is Map<String, dynamic> && responseData['data'] != null) {
+        return DriverStartTripModel.fromJson(responseData['data'] as Map<String, dynamic>);
+      }
+      throw Exception('Không thể bắt đầu chuyến đi');
+    } on DioException catch (e) {
+      throw Exception(_extractErrorMessage(e, 'Không thể bắt đầu chuyến đi'));
     }
-    throw Exception('Không thể bắt đầu chuyến đi');
   }
 
   /// Tài xế hoàn thành chuyến đi tại điểm trả
   Future<TripCompleteSummaryModel> completeTrip(String tripId) async {
-    final response = await apiClient.dio.post('/driver/trips/$tripId/complete');
-    final responseData = response.data;
-    if (responseData is Map<String, dynamic> && responseData['data'] != null) {
-      return TripCompleteSummaryModel.fromJson(responseData['data'] as Map<String, dynamic>);
+    try {
+      final response = await apiClient.dio.post('/driver/trips/$tripId/complete');
+      final responseData = response.data;
+      if (responseData is Map<String, dynamic> && responseData['data'] != null) {
+        return TripCompleteSummaryModel.fromJson(responseData['data'] as Map<String, dynamic>);
+      }
+      throw Exception('Không thể hoàn thành chuyến đi');
+    } on DioException catch (e) {
+      throw Exception(_extractErrorMessage(e, 'Không thể hoàn thành chuyến đi'));
     }
-    throw Exception('Không thể hoàn thành chuyến đi');
   }
 
   /// Tài xế hủy chuyến xe đang đón/chờ khách
@@ -229,6 +285,36 @@ class DriverApi {
       return DriverCancelModel.fromJson(responseData['data'] as Map<String, dynamic>);
     }
     throw Exception('Không thể hủy chuyến đi');
+  }
+
+  /// Lấy snapshot tracking của chuyến đi (tọa độ, ETA, polyline từ Redis)
+  Future<TripTrackingModel> getTripTracking(String tripId) async {
+    final response = await apiClient.dio.get('/trips/$tripId/tracking');
+    final responseData = response.data;
+    if (responseData is Map<String, dynamic> && responseData['data'] != null) {
+      return TripTrackingModel.fromJson(responseData['data'] as Map<String, dynamic>);
+    }
+    throw Exception('Không thể tải trạng thái tracking chuyến đi');
+  }
+
+  /// Lấy trạng thái mô phỏng di chuyển (1 phút = 1 giây)
+  Future<TripSimulationStatusModel> getTripSimulation(String tripId) async {
+    final response = await apiClient.dio.get('/trips/$tripId/simulation');
+    final responseData = response.data;
+    if (responseData is Map<String, dynamic> && responseData['data'] != null) {
+      return TripSimulationStatusModel.fromJson(responseData['data'] as Map<String, dynamic>);
+    }
+    throw Exception('Không thể tải trạng thái mô phỏng');
+  }
+
+  /// Bật / Tạm dừng mô phỏng di chuyển (1 phút = 1 giây)
+  Future<TripSimulationStatusModel> toggleTripSimulation(String tripId) async {
+    final response = await apiClient.dio.post('/trips/$tripId/simulation/toggle');
+    final responseData = response.data;
+    if (responseData is Map<String, dynamic> && responseData['data'] != null) {
+      return TripSimulationStatusModel.fromJson(responseData['data'] as Map<String, dynamic>);
+    }
+    throw Exception('Không thể điều khiển mô phỏng di chuyển');
   }
 
   /// Đồng bộ offline batch các điểm GPS lên hệ thống telemetry

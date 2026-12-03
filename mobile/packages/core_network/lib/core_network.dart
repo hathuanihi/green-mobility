@@ -10,9 +10,16 @@ export 'src/wallet_api.dart';
 export 'src/earnings_api.dart';
 export 'src/carbon_api.dart';
 export 'src/incentive_api.dart';
+export 'src/map_api.dart';
 export 'src/stomp_service.dart';
 
 class AppConfig {
-  static const String defaultApiUrl = 'http://127.0.0.1:8080/api/v1';
-  static const String defaultWsUrl = 'ws://127.0.0.1:8080/api/v1/ws-connect';
+  static const String defaultApiUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'http://127.0.0.1:8080/api/v1',
+  );
+  static const String defaultWsUrl = String.fromEnvironment(
+    'WS_BASE_URL',
+    defaultValue: 'ws://127.0.0.1:8080/api/v1/ws-native',
+  );
 }

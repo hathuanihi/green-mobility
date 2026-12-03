@@ -41,6 +41,12 @@ public class DriverLocationController {
     private final TripEtaService tripEtaService;
     private final SimpMessagingTemplate messagingTemplate;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.greenmobility.modules.trip.service.TripDemoSimulationService tripDemoSimulationService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.greenmobility.modules.fraud.api.FraudModuleApi fraudModuleApi;
+
     public DriverLocationController(TripRepository tripRepository,
                                     TripService tripService,
                                     GpsTelemetryService gpsTelemetryService,
@@ -105,10 +111,30 @@ public class DriverLocationController {
             return;
         }
 
-        // 2. Check mock location flag
+        // Tránh client gửi tọa độ giả chậm ghi đè lên luồng mô phỏng 10s đang chạy trên backend
+        if (status == TripStatus.IN_TRIP && tripDemoSimulationService != null && tripDemoSimulationService.isSimulating(tripId)) {
+            return;
+        }
+
+        // 2. Check mock location / high speed flag & persist real-time fraud alert
         if (Boolean.TRUE.equals(message.getIsMockLocation())) {
             log.warn("SUSPICIOUS: Mock location detected from driver {} for trip {} at ({}, {})",
                     driverId, tripId, message.getLat(), message.getLng());
+        }
+        if (fraudModuleApi != null && (Boolean.TRUE.equals(message.getIsMockLocation())
+                || (message.getSpeedKmh() != null && message.getSpeedKmh() > 120.0))) {
+            fraudModuleApi.evaluateTelemetryForFraud(
+                    tripId,
+                    driverId,
+                    trip.getCustomerId(),
+                    null, null, null, null,
+                    message.getLat(),
+                    message.getLng(),
+                    message.getSpeedKmh(),
+                    message.getBatteryPercent(),
+                    message.getIsMockLocation(),
+                    true
+            );
         }
 
         Instant timestamp = message.getTimestamp() != null ? message.getTimestamp() : Instant.now();
@@ -135,19 +161,7 @@ public class DriverLocationController {
             log.error("Failed to save GPS point to MongoDB for trip {}: {}", tripId, e.getMessage());
         }
 
-        // 4. Auto Geofence Detection during DRIVER_ARRIVING (≤ 50m from pickup)
-        if (status == TripStatus.DRIVER_ARRIVING && trip.getPickupLat() != null && trip.getPickupLng() != null) {
-            boolean withinGeofence = geofenceService.isWithinPickupGeofence(
-                    message.getLat(), message.getLng(),
-                    trip.getPickupLat(), trip.getPickupLng()
-            );
-
-            if (withinGeofence) {
-                log.info("Auto-geofence triggered for trip {}: driver arrived at pickup", tripId);
-                tripService.autoArriveAtPickup(tripId);
-                currentPhase = TripStatus.ARRIVED.name();
-            }
-        }
+        // Không tự động chuyển ARRIVED để tài xế chủ động bấm xác nhận đã đến điểm đón khi demo
 
         // 5. Dynamic ETA recalculation
         double targetLat;

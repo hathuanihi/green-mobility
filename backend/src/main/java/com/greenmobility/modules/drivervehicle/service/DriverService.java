@@ -72,11 +72,12 @@ public class DriverService {
 
         // 1. Kiểm tra đủ 5 ảnh minh chứng bắt buộc theo AC-05
         if (request.getCitizenFrontImage() == null || request.getCitizenFrontImage().isEmpty() ||
-            request.getCitizenBackImage() == null || request.getCitizenBackImage().isEmpty() ||
-            request.getLicenseImage() == null || request.getLicenseImage().isEmpty() ||
-            request.getVehicleRegistrationImage() == null || request.getVehicleRegistrationImage().isEmpty() ||
-            request.getFacePortraitImage() == null || request.getFacePortraitImage().isEmpty()) {
-            throw new BadRequestException("Vui lòng tải lên đầy đủ 5 ảnh tài liệu minh chứng (CCCD mặt trước, mặt sau, GPLX, Cà vẹt xe và Ảnh chân dung chuẩn)");
+                request.getCitizenBackImage() == null || request.getCitizenBackImage().isEmpty() ||
+                request.getLicenseImage() == null || request.getLicenseImage().isEmpty() ||
+                request.getVehicleRegistrationImage() == null || request.getVehicleRegistrationImage().isEmpty() ||
+                request.getFacePortraitImage() == null || request.getFacePortraitImage().isEmpty()) {
+            throw new BadRequestException(
+                    "Vui lòng tải lên đầy đủ 5 ảnh tài liệu minh chứng (CCCD mặt trước, mặt sau, GPLX, Cà vẹt xe và Ảnh chân dung chuẩn)");
         }
 
         // 2. Kiểm tra trùng lặp thông tin
@@ -102,7 +103,8 @@ public class DriverService {
 
         // 3. Khởi tạo hoặc lấy DriverProfile để có driverId cho đường dẫn ảnh
         DriverProfile profile = driverProfileRepository.findByUserId(userId)
-                .orElse(new DriverProfile(userId, request.getCitizenId(), request.getLicenseNumber(), request.getLicenseClass()));
+                .orElse(new DriverProfile(userId, request.getCitizenId(), request.getLicenseNumber(),
+                        request.getLicenseClass()));
 
         if (profile.getId() == null) {
             profile = driverProfileRepository.save(profile);
@@ -111,10 +113,13 @@ public class DriverService {
 
         // 4. Lưu 5 ảnh tài liệu với Key Prefix chuẩn SPRINT_1_SPEC mục 3
         String subDir = "kyc/" + driverId;
-        String citizenFrontUrl = fileStorageService.storeFile(request.getCitizenFrontImage(), subDir, "citizen_card_front");
-        String citizenBackUrl = fileStorageService.storeFile(request.getCitizenBackImage(), subDir, "citizen_card_back");
+        String citizenFrontUrl = fileStorageService.storeFile(request.getCitizenFrontImage(), subDir,
+                "citizen_card_front");
+        String citizenBackUrl = fileStorageService.storeFile(request.getCitizenBackImage(), subDir,
+                "citizen_card_back");
         String licenseUrl = fileStorageService.storeFile(request.getLicenseImage(), subDir, "driver_license");
-        String vehicleRegUrl = fileStorageService.storeFile(request.getVehicleRegistrationImage(), subDir, "vehicle_registration");
+        String vehicleRegUrl = fileStorageService.storeFile(request.getVehicleRegistrationImage(), subDir,
+                "vehicle_registration");
         String facePortraitUrl = fileStorageService.storeFile(request.getFacePortraitImage(), subDir, "face_reference");
 
         // 5. Trích xuất Face Vector 512 chiều từ ảnh chân dung chuẩn
@@ -140,7 +145,8 @@ public class DriverService {
         Vehicle vehicle = vehicleRepository.findByDriverId(savedProfile.getId())
                 .orElse(new Vehicle(savedProfile.getId(), request.getVehicleType(), request.getMake(),
                         request.getModel(), request.getLicensePlate(), request.getColor(),
-                        request.getBatteryCapacityKwh(), request.getRangePerChargeKm(), request.getInspectionExpiryDate()));
+                        request.getBatteryCapacityKwh(), request.getRangePerChargeKm(),
+                        request.getInspectionExpiryDate()));
 
         vehicle.setVehicleType(request.getVehicleType());
         vehicle.setMake(request.getMake());
@@ -157,7 +163,8 @@ public class DriverService {
 
         vehicleRepository.save(vehicle);
 
-        return new KycSubmitResponse(savedProfile.getId(), savedProfile.getKycStatus().name(), savedProfile.getCreatedAt());
+        return new KycSubmitResponse(savedProfile.getId(), savedProfile.getKycStatus().name(),
+                savedProfile.getCreatedAt());
     }
 
     @Transactional(readOnly = true)
@@ -182,29 +189,35 @@ public class DriverService {
         DriverProfile profile = driverProfileRepository.findByUserId(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy hồ sơ tài xế"));
 
-        // Quy tắc 1 (Mục 4.6): Kiểm tra KYC == APPROVED, nếu chưa duyệt trả 403 Forbidden
+        // Quy tắc 1 (Mục 4.6): Kiểm tra KYC == APPROVED, nếu chưa duyệt trả 403
+        // Forbidden
         if (profile.getKycStatus() != KycStatus.APPROVED) {
-            throw new AccessDeniedException("Hồ sơ tài xế chưa được phê duyệt KYC. Trạng thái hiện tại: " + profile.getKycStatus() + ". Vui lòng chờ Admin duyệt trước khi bật ca làm việc!");
+            throw new AccessDeniedException("Hồ sơ tài xế chưa được phê duyệt KYC. Trạng thái hiện tại: "
+                    + profile.getKycStatus() + ". Vui lòng chờ Admin duyệt trước khi bật ca làm việc!");
         }
 
         if (profile.getFaceEncodingVector() == null || profile.getFaceEncodingVector().length == 0) {
             throw new BadRequestException("Chưa có dữ liệu khuôn mặt mẫu trong hồ sơ KYC để đối chiếu");
         }
 
-        // Lưu ảnh selfie ca làm việc theo quy ước: shifts/{driverId}/{date}/selfie_{timestamp}.jpg
+        // Lưu ảnh selfie ca làm việc theo quy ước:
+        // shifts/{driverId}/{date}/selfie_{timestamp}.jpg
         String today = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd"));
-        String selfieUrl = fileStorageService.storeFile(selfieImage, "shifts/" + profile.getId() + "/" + today, "selfie");
+        String selfieUrl = fileStorageService.storeFile(selfieImage, "shifts/" + profile.getId() + "/" + today,
+                "selfie");
 
         // Trích xuất vector từ selfie và so khớp Cosine
         Double[] selfieVector = faceVerificationService.extractFaceEmbedding(selfieImage);
-        double similarity = faceVerificationService.calculateCosineSimilarity(profile.getFaceEncodingVector(), selfieVector);
+        double similarity = faceVerificationService.calculateCosineSimilarity(profile.getFaceEncodingVector(),
+                selfieVector);
         BigDecimal score = BigDecimal.valueOf(similarity).setScale(4, RoundingMode.HALF_UP);
 
         boolean isPassed = similarity >= FaceVerificationService.SIMILARITY_THRESHOLD;
         Instant verifiedAt = Instant.now();
 
         // Lưu nhật ký xác thực khuôn mặt
-        FaceVerificationLog log = new FaceVerificationLog(profile.getId(), selfieUrl != null ? selfieUrl : "", score, isPassed);
+        FaceVerificationLog log = new FaceVerificationLog(profile.getId(), selfieUrl != null ? selfieUrl : "", score,
+                isPassed);
         faceVerificationLogRepository.save(log);
 
         if (isPassed) {
@@ -218,11 +231,9 @@ public class DriverService {
                 driverGeoRepository.removeLocation(profile.getId(), vehicle.getVehicleType());
             });
             driverGeoRepository.clearPendingDispatch(profile.getId());
-            BigDecimal percentage = score.multiply(BigDecimal.valueOf(100)).setScale(1, RoundingMode.HALF_UP);
             throw new FaceVerificationFailedException(
-                    "Xác thực khuôn mặt thất bại (Độ khớp: " + percentage + "%). Khuôn mặt không trùng khớp với hồ sơ đăng ký tài xế!",
-                    new FaceVerifyResponse(false, score, false, verifiedAt)
-            );
+                    "Xác thực khuôn mặt thất bại. Khuôn mặt không trùng khớp với hồ sơ đăng ký tài xế!",
+                    new FaceVerifyResponse(false, score, false, verifiedAt));
         }
     }
 
@@ -240,10 +251,11 @@ public class DriverService {
                 TripStatus.MATCHED,
                 TripStatus.DRIVER_ARRIVING,
                 TripStatus.ARRIVED,
-                TripStatus.IN_TRIP
-        );
-        if (tripRepository.findFirstByDriverIdAndStatusInOrderByRequestedAtDesc(profile.getId(), activeStatuses).isPresent()) {
-            throw new BadRequestException("Bạn đang có cuốc xe chưa hoàn thành! Không thể tắt ca làm việc khi đang phục vụ khách.");
+                TripStatus.IN_TRIP);
+        if (tripRepository.findFirstByDriverIdAndStatusInOrderByRequestedAtDesc(profile.getId(), activeStatuses)
+                .isPresent()) {
+            throw new BadRequestException(
+                    "Bạn đang có cuốc xe chưa hoàn thành! Không thể tắt ca làm việc khi đang phục vụ khách.");
         }
 
         profile.setIsActiveShift(false);
@@ -270,8 +282,7 @@ public class DriverService {
                     vehicle.getRangePerChargeKm(),
                     vehicle.getRegistrationCertificateUrl(),
                     vehicle.getInspectionExpiryDate(),
-                    vehicle.getIsVerified()
-            );
+                    vehicle.getIsVerified());
         }
 
         return new DriverProfileResponse(
@@ -293,7 +304,6 @@ public class DriverService {
                 profile.getTotalTripsCompleted(),
                 profile.getTotalCo2SavedKg(),
                 vehicleResponse,
-                profile.getCreatedAt()
-        );
+                profile.getCreatedAt());
     }
 }

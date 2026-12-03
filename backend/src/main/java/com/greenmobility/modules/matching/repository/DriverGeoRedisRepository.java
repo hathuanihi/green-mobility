@@ -111,6 +111,24 @@ public class DriverGeoRedisRepository {
         return 100; // Mặc định 100% nếu chưa có dữ liệu ping
     }
 
+    /**
+     * Đọc tọa độ gần nhất của tài xế lưu trong driver:meta:{driverId} (TTL 24h)
+     * để dùng khi driver:location:latest chưa có hoặc vừa bị xóa khỏi GEO pool lúc nhận chuyến.
+     */
+    public double[] getDriverMetaLocation(UUID driverId) {
+        if (driverId == null) return null;
+        String metaKey = META_PREFIX + driverId.toString();
+        Map<Object, Object> raw = redisTemplate.opsForHash().entries(metaKey);
+        if (raw != null && raw.containsKey("lat") && raw.containsKey("lng")) {
+            try {
+                double lat = Double.parseDouble(raw.get("lat").toString());
+                double lng = Double.parseDouble(raw.get("lng").toString());
+                return new double[]{lat, lng};
+            } catch (NumberFormatException ignored) {}
+        }
+        return null;
+    }
+
     public boolean isDriverInCooldown(UUID driverId, UUID tripId) {
         String key = COOLDOWN_PREFIX + driverId.toString() + ":" + tripId.toString();
         return Boolean.TRUE.equals(redisTemplate.hasKey(key));

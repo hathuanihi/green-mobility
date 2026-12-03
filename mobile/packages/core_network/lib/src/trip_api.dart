@@ -34,6 +34,17 @@ class TripApi {
     throw Exception('Không thể tạo yêu cầu đặt xe');
   }
 
+  /// Lấy chuyến đi đang diễn ra (nếu có) của khách hàng hiện tại
+  Future<TripModel?> getCurrentTrip() async {
+    final response = await apiClient.dio.get('/trips/current');
+
+    final responseData = response.data;
+    if (responseData is Map<String, dynamic> && responseData['data'] != null) {
+      return TripModel.fromJson(responseData['data'] as Map<String, dynamic>);
+    }
+    return null;
+  }
+
   /// Tra cứu thông tin chi tiết và tiến trình chuyến đi
   Future<TripModel> getTripDetails(String tripId) async {
     final response = await apiClient.dio.get('/trips/$tripId');
@@ -70,6 +81,16 @@ class TripApi {
       return TripTrackingModel.fromJson(responseData['data'] as Map<String, dynamic>);
     }
     throw Exception('Không tìm thấy thông tin tracking chuyến xe');
+  }
+
+  /// Lấy trạng thái mô phỏng di chuyển (1 phút = 1 giây) của chuyến đi
+  Future<TripSimulationStatusModel> getTripSimulation(String tripId) async {
+    final response = await apiClient.dio.get('/trips/$tripId/simulation');
+    final responseData = response.data;
+    if (responseData is Map<String, dynamic> && responseData['data'] != null) {
+      return TripSimulationStatusModel.fromJson(responseData['data'] as Map<String, dynamic>);
+    }
+    throw Exception('Không thể tải trạng thái mô phỏng');
   }
 
   /// Lấy lộ trình định tuyến hiện tại của chuyến xe (polyline & turn-by-turn steps)

@@ -16,6 +16,23 @@ class _LoginScreenState extends State<LoginScreen> {
   final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
+  String? _inlineError;
+
+  @override
+  void initState() {
+    super.initState();
+    final currentState = context.read<AuthCubit>().state;
+    if (currentState is AuthError) {
+      _inlineError = currentState.message;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final lower = currentState.message.toLowerCase();
+        if (lower.contains('khóa') || lower.contains('tạm ngưng')) {
+          _showAccountLockedDialog(currentState.message);
+        }
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -29,16 +46,56 @@ class _LoginScreenState extends State<LoginScreen> {
     final pass = _passwordController.text;
 
     if (phone.isEmpty || pass.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Vui lòng nhập số điện thoại và mật khẩu'),
-          backgroundColor: GreenColors.errorRed,
-        ),
-      );
+      setState(() => _inlineError = 'Vui lòng nhập số điện thoại và mật khẩu');
       return;
     }
 
+    setState(() => _inlineError = null);
     context.read<AuthCubit>().login(phone, pass);
+  }
+
+  void _showAccountLockedDialog(String message) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: GreenColors.surfaceDark,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: GreenColors.errorRed.withValues(alpha: 0.5)),
+        ),
+        title: const Row(
+          children: [
+            Icon(Icons.lock_person_rounded, color: GreenColors.errorRed, size: 26),
+            SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Không thể đăng nhập',
+                style: TextStyle(
+                  color: GreenColors.errorRed,
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          message,
+          style: const TextStyle(color: Colors.white, fontSize: 13.5, height: 1.5),
+        ),
+        actions: [
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: GreenColors.errorRed,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            child: const Text('Đã hiểu', style: TextStyle(fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -46,12 +103,18 @@ class _LoginScreenState extends State<LoginScreen> {
     return BlocListener<AuthCubit, AuthState>(
       listener: (context, state) {
         if (state is AuthError) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(state.message),
-              backgroundColor: GreenColors.errorRed,
-            ),
-          );
+          setState(() => _inlineError = state.message);
+          final lower = state.message.toLowerCase();
+          if (lower.contains('khóa') || lower.contains('tạm ngưng')) {
+            _showAccountLockedDialog(state.message);
+          } else {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(state.message),
+                backgroundColor: GreenColors.errorRed,
+              ),
+            );
+          }
         }
       },
       child: Scaffold(
@@ -146,7 +209,38 @@ class _LoginScreenState extends State<LoginScreen> {
                             },
                           ),
                         ),
-                        const SizedBox(height: 24),
+                        if (_inlineError != null) ...[
+                          const SizedBox(height: 16),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: GreenColors.errorRed.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: GreenColors.errorRed.withValues(alpha: 0.45),
+                              ),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Icon(Icons.error_outline_rounded, color: GreenColors.errorRed, size: 18),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _inlineError!,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12.5,
+                                      height: 1.4,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 20),
                         BlocBuilder<AuthCubit, AuthState>(
                           builder: (context, state) {
                             return GreenButton(

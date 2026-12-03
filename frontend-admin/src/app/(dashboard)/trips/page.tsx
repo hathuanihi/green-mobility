@@ -80,34 +80,39 @@ export default function TripsMonitoringPage() {
     return { searching, active, completed, totalCo2Kg, total: trips.length };
   }, [trips]);
 
-  // Filtered trips based on tab and search
+  // Filtered & sorted trips (mới nhất -> cũ nhất theo requestedAt)
   const filteredTrips = useMemo(() => {
-    return trips.filter((trip) => {
-      // Tab matching
-      let matchTab = true;
-      if (selectedTab === "SEARCHING") {
-        matchTab = trip.status === "SEARCHING";
-      } else if (selectedTab === "ACTIVE") {
-        matchTab = isActiveTrip(trip.status);
-      } else if (selectedTab === "COMPLETED") {
-        matchTab = trip.status === "COMPLETED";
-      } else if (selectedTab === "CANCELLED") {
-        matchTab = trip.status === "CANCELLED";
-      }
+    return trips
+      .filter((trip) => {
+        // Tab matching
+        let matchTab = true;
+        if (selectedTab === "SEARCHING") {
+          matchTab = trip.status === "SEARCHING";
+        } else if (selectedTab === "ACTIVE") {
+          matchTab = isActiveTrip(trip.status);
+        } else if (selectedTab === "COMPLETED") {
+          matchTab = trip.status === "COMPLETED";
+        } else if (selectedTab === "CANCELLED") {
+          matchTab = trip.status === "CANCELLED";
+        }
 
+        // Query matching
+        const query = searchQuery.trim().toLowerCase();
+        const matchQuery =
+          !query ||
+          trip.tripCode.toLowerCase().includes(query) ||
+          trip.pickupAddress.toLowerCase().includes(query) ||
+          trip.dropoffAddress.toLowerCase().includes(query) ||
+          (trip.driver && trip.driver.fullName.toLowerCase().includes(query)) ||
+          (trip.driver && trip.driver.licensePlate.toLowerCase().includes(query));
 
-      // Query matching
-      const query = searchQuery.trim().toLowerCase();
-      const matchQuery =
-        !query ||
-        trip.tripCode.toLowerCase().includes(query) ||
-        trip.pickupAddress.toLowerCase().includes(query) ||
-        trip.dropoffAddress.toLowerCase().includes(query) ||
-        (trip.driver && trip.driver.fullName.toLowerCase().includes(query)) ||
-        (trip.driver && trip.driver.licensePlate.toLowerCase().includes(query));
-
-      return matchTab && matchQuery;
-    });
+        return matchTab && matchQuery;
+      })
+      .sort((a, b) => {
+        const ta = a.requestedAt ? new Date(a.requestedAt).getTime() : 0;
+        const tb = b.requestedAt ? new Date(b.requestedAt).getTime() : 0;
+        return tb - ta;
+      });
   }, [trips, selectedTab, searchQuery]);
 
   return (

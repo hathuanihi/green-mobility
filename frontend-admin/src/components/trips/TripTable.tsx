@@ -1,11 +1,11 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Eye, MapPin, ArrowRight, User, Car, Leaf, Radio } from "lucide-react";
+import { Eye, Car, Leaf, Radio, ChevronLeft, ChevronRight } from "lucide-react";
 import { Trip } from "@/types";
 import { VEHICLE_CONFIG, isActiveTrip } from "@/constants";
-import { formatCurrency, formatTime } from "@/lib/formatters";
+import { formatCurrency, formatDateTime } from "@/lib/formatters";
 import TripStatusBadge from "./TripStatusBadge";
 
 interface TripTableProps {
@@ -19,6 +19,41 @@ export default function TripTable({
   isLoading,
   onViewDetails,
 }: TripTableProps) {
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  const totalItems = trips.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+
+  useEffect(() => {
+    if (page > totalPages) {
+      setPage(totalPages);
+    }
+  }, [page, totalPages]);
+
+  const paginatedTrips = useMemo(() => {
+    const start = (page - 1) * pageSize;
+    return trips.slice(start, start + pageSize);
+  }, [trips, page, pageSize]);
+
+  const pageNumbers = useMemo(() => {
+    const pages: (number | "...")[] = [];
+    if (totalPages <= 7) {
+      for (let i = 1; i <= totalPages; i++) pages.push(i);
+    } else {
+      pages.push(1);
+      if (page > 3) pages.push("...");
+      const start = Math.max(2, page - 1);
+      const end = Math.min(totalPages - 1, page + 1);
+      for (let i = start; i <= end; i++) pages.push(i);
+      if (page < totalPages - 2) pages.push("...");
+      pages.push(totalPages);
+    }
+    return pages;
+  }, [page, totalPages]);
+
+  const startIdx = totalItems === 0 ? 0 : (page - 1) * pageSize + 1;
+  const endIdx = Math.min(page * pageSize, totalItems);
   if (isLoading) {
     return (
       <div className="w-full bg-slate-900 border border-slate-800 rounded-2xl p-12 text-center">
@@ -61,7 +96,7 @@ export default function TripTable({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/60 text-slate-300">
-            {trips.map((trip) => (
+            {paginatedTrips.map((trip) => (
               <tr
                 key={trip.tripId}
                 className="hover:bg-slate-800/40 transition group cursor-pointer"
@@ -72,7 +107,7 @@ export default function TripTable({
                   <div>
                     <span className="text-emerald-400 group-hover:underline">{trip.tripCode}</span>
                     <p className="text-[11px] font-sans font-normal text-slate-500 mt-0.5">
-                      {formatTime(trip.requestedAt)}
+                      {formatDateTime(trip.requestedAt)}
                     </p>
                   </div>
                 </td>
@@ -199,6 +234,68 @@ export default function TripTable({
             ))}
           </tbody>
         </table>
+      </div>
+
+      {/* Pagination Bar */}
+      <div className="px-4 py-3.5 border-t border-slate-800 bg-slate-950/60 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-400">
+        <div className="flex items-center gap-3">
+          <span>
+            Hiển thị <strong className="text-white">{startIdx}–{endIdx}</strong> /{" "}
+            <strong className="text-emerald-400">{totalItems}</strong> chuyến đi (mới nhất trước)
+          </span>
+          <select
+            value={pageSize}
+            onChange={(e) => {
+              setPageSize(Number(e.target.value));
+              setPage(1);
+            }}
+            className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
+          >
+            <option value={10}>10 / trang</option>
+            <option value={20}>20 / trang</option>
+            <option value={50}>50 / trang</option>
+          </select>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            disabled={page <= 1}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+            <span>Trước</span>
+          </button>
+
+          {pageNumbers.map((item, idx) =>
+            item === "..." ? (
+              <span key={`dots-${idx}`} className="px-2 text-slate-500">
+                ...
+              </span>
+            ) : (
+              <button
+                key={item}
+                onClick={() => setPage(item)}
+                className={`min-w-[32px] h-8 px-2 rounded-lg font-semibold transition ${
+                  page === item
+                    ? "bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-500/20"
+                    : "bg-slate-900 border border-slate-800 text-slate-300 hover:bg-slate-800 hover:text-white"
+                }`}
+              >
+                {item}
+              </button>
+            )
+          )}
+
+          <button
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            disabled={page >= totalPages}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition"
+          >
+            <span>Sau</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
     </div>
   );

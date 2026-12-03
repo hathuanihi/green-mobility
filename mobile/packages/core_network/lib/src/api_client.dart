@@ -4,6 +4,23 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:dio/dio.dart';
 import 'token_storage.dart';
 
+/// Custom DioException có toString() chỉ trả về thông báo lỗi thân thiện tiếng Việt,
+/// loại bỏ hoàn toàn chuỗi kỹ thuật "DioException [bad response]: ... Error: ...".
+class ApiDioException extends DioException {
+  final String userMessage;
+
+  ApiDioException({
+    required super.requestOptions,
+    super.response,
+    super.type,
+    super.stackTrace,
+    required this.userMessage,
+  }) : super(error: userMessage, message: userMessage);
+
+  @override
+  String toString() => userMessage;
+}
+
 class ApiClient {
   static final Random _rng = Random.secure();
 
@@ -16,7 +33,12 @@ class ApiClient {
     return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20, 32)}';
   }
 
+  static const String _envBaseUrl = String.fromEnvironment('API_BASE_URL');
+
   static String get defaultBaseUrl {
+    if (_envBaseUrl.isNotEmpty) {
+      return _envBaseUrl;
+    }
     if (kIsWeb) {
       return 'http://127.0.0.1:8080/api/v1';
     }
@@ -28,6 +50,98 @@ class ApiClient {
       // Platform check may fail on Web
     }
     return 'http://127.0.0.1:8080/api/v1';
+  }
+
+  /// Native WebSocket STOMP URL giữ nguyên context-path `/api/v1` của Spring Boot
+  static String get defaultWsUrl {
+    final base = defaultBaseUrl.endsWith('/')
+        ? defaultBaseUrl.substring(0, defaultBaseUrl.length - 1)
+        : defaultBaseUrl;
+    if (base.startsWith('https://')) {
+      return '${base.replaceFirst('https://', 'wss://')}/ws-native';
+    }
+    return '${base.replaceFirst('http://', 'ws://')}/ws-native';
+  }
+
+  /// Trích xuất thông báo lỗi gọn, sạch từ bất kỳ exception nào.
+  static String extractErrorMessage(Object error) {
+    if (error is ApiDioException) {
+      return error.userMessage;
+    }
+    if (error is DioException) {
+      return _parseDioErrorMessage(error);
+    }
+    return error
+        .toString()
+        .replaceFirst(RegExp(r'^Exception:\s*'), '')
+        .trim();
+  }
+
+  static String _parseDioErrorMessage(DioException error) {
+    final responseData = error.response?.data;
+    final statusCode = error.response?.statusCode;
+
+    if (responseData is Map<String, dynamic>) {
+      final msg = responseData['message']?.toString().trim();
+
+      // Chỉ trích xuất lỗi từng field khi đúng là lỗi validation từ GlobalExceptionHandler
+      final fieldData = responseData['data'];
+      if (statusCode == 400 &&
+          msg == 'Dữ liệu đầu vào không hợp lệ' &&
+          fieldData is Map &&
+          fieldData.isNotEmpty) {
+        final fieldMessages = fieldData.values
+            .where((v) => v is String && v.trim().isNotEmpty)
+            .map((v) => v.toString().trim())
+            .toList();
+        if (fieldMessages.isNotEmpty) {
+          return fieldMessages.join('\n');
+        }
+      }
+
+      if (msg != null && msg.isNotEmpty) {
+        return msg;
+      }
+
+      final err = responseData['error']?.toString().trim();
+      if (err != null && err.isNotEmpty && err != 'Bad Request' && err != 'Unauthorized' && err != 'Forbidden') {
+        return err;
+      }
+    } else if (responseData is String && responseData.trim().isNotEmpty && !responseData.trim().startsWith('<')) {
+      return responseData.trim();
+    }
+
+    if (error.type == DioExceptionType.connectionTimeout ||
+        error.type == DioExceptionType.sendTimeout ||
+        error.type == DioExceptionType.receiveTimeout) {
+      return 'Kết nối máy chủ quá thời gian chờ. Vui lòng thử lại.';
+    }
+    if (error.type == DioExceptionType.connectionError) {
+      return 'Không thể kết nối đến máy chủ. Vui lòng kiểm tra mạng.';
+    }
+    if (error.type == DioExceptionType.cancel) {
+      return 'Yêu cầu đã bị hủy.';
+    }
+
+    switch (statusCode) {
+      case 400:
+        return 'Dữ liệu gửi lên không hợp lệ. Vui lòng kiểm tra lại.';
+      case 401:
+        return 'Phiên đăng nhập đã hết hạn hoặc thông tin chưa đúng. Vui lòng đăng nhập lại.';
+      case 403:
+        return 'Bạn không có quyền thực hiện thao tác này.';
+      case 404:
+        return 'Không tìm thấy dữ liệu yêu cầu.';
+      case 409:
+        return 'Dữ liệu bị xung đột hoặc đã tồn tại.';
+      case 413:
+        return 'Dung lượng tệp tải lên quá lớn.';
+      default:
+        if (statusCode != null && statusCode >= 500) {
+          return 'Máy chủ đang gặp sự cố. Vui lòng thử lại sau.';
+        }
+        return 'Đã có lỗi xảy ra. Vui lòng thử lại.';
+    }
   }
 
   final Dio dio;
@@ -61,28 +175,13 @@ class ApiClient {
           return handler.next(options);
         },
         onError: (DioException error, handler) {
-          // Extract backend ApiResponse message if available
-          String errorMessage = 'Đã có lỗi xảy ra. Vui lòng thử lại.';
-          if (error.response?.data != null) {
-            final data = error.response!.data;
-            if (data is Map<String, dynamic>) {
-              if (data['message'] != null && data['message'].toString().isNotEmpty) {
-                errorMessage = data['message'].toString();
-              } else if (data['error'] != null) {
-                errorMessage = data['error'].toString();
-              }
-            }
-          } else if (error.type == DioExceptionType.connectionTimeout ||
-              error.type == DioExceptionType.connectionError) {
-            errorMessage = 'Không thể kết nối đến máy chủ. Vui lòng kiểm tra mạng.';
-          }
-
-          final customError = DioException(
+          final errorMessage = _parseDioErrorMessage(error);
+          final customError = ApiDioException(
             requestOptions: error.requestOptions,
             response: error.response,
             type: error.type,
-            error: errorMessage,
-            message: errorMessage,
+            stackTrace: error.stackTrace,
+            userMessage: errorMessage,
           );
           return handler.next(customError);
         },

@@ -22,6 +22,10 @@ class DriverRepository {
     await driverApi.pingLocation(ping);
   }
 
+  Future<DriverLocationPingModel?> getLatestLocation() async {
+    return await driverApi.getLatestLocation();
+  }
+
   Future<DriverTripModel> acceptTrip(String tripId) async {
     return await driverApi.acceptTrip(tripId);
   }
@@ -60,6 +64,18 @@ class DriverRepository {
 
   Future<DriverCancelModel> cancelTrip(String tripId, {String? reason}) async {
     return await driverApi.cancelTrip(tripId, reason: reason);
+  }
+
+  Future<TripTrackingModel> getTripTracking(String tripId) async {
+    return await driverApi.getTripTracking(tripId);
+  }
+
+  Future<TripSimulationStatusModel> getTripSimulation(String tripId) async {
+    return await driverApi.getTripSimulation(tripId);
+  }
+
+  Future<TripSimulationStatusModel> toggleTripSimulation(String tripId) async {
+    return await driverApi.toggleTripSimulation(tripId);
   }
 
   Future<Map<String, dynamic>> syncGpsBatch(String tripId, List<GpsPointModel> points) async {

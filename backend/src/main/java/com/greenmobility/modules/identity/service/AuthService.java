@@ -1,7 +1,11 @@
 package com.greenmobility.modules.identity.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.greenmobility.common.exception.BadRequestException;
 import com.greenmobility.common.exception.ResourceNotFoundException;
+import com.greenmobility.common.platform.domain.AuditLog;
+import com.greenmobility.common.platform.repository.AuditLogRepository;
 import com.greenmobility.common.security.JwtTokenProvider;
 import com.greenmobility.modules.drivervehicle.service.DriverPublicService;
 import com.greenmobility.modules.identity.dto.AuthResponse;
@@ -14,11 +18,13 @@ import com.greenmobility.modules.identity.entity.UserStatus;
 import com.greenmobility.modules.identity.repository.UserRepository;
 import com.greenmobility.modules.ledger.api.LedgerModuleApi;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -29,6 +35,12 @@ public class AuthService {
     private final JwtTokenProvider tokenProvider;
     private final DriverPublicService driverPublicService;
     private final LedgerModuleApi ledgerModuleApi;
+
+    @Autowired(required = false)
+    private AuditLogRepository auditLogRepository;
+
+    @Autowired(required = false)
+    private ObjectMapper objectMapper;
 
     public AuthService(UserRepository userRepository,
                        PasswordEncoder passwordEncoder,
@@ -102,7 +114,7 @@ public class AuthService {
         }
 
         if (user.getStatus() != UserStatus.ACTIVE) {
-            throw new BadRequestException("Tài khoản người dùng đã bị khóa hoặc tạm ngưng");
+            throw new BadRequestException(buildSuspendedMessage(user.getId()));
         }
 
         String token = tokenProvider.generateToken(user.getId(), user.getPhoneNumber(), user.getRole().name());
@@ -136,7 +148,7 @@ public class AuthService {
                 .orElseThrow(() -> new ResourceNotFoundException("Người dùng không tồn tại"));
 
         if (user.getStatus() != UserStatus.ACTIVE) {
-            throw new BadRequestException("Tài khoản người dùng đã bị khóa");
+            throw new BadRequestException(buildSuspendedMessage(user.getId()));
         }
 
         String newToken = tokenProvider.generateToken(user.getId(), user.getPhoneNumber(), user.getRole().name());
@@ -174,5 +186,36 @@ public class AuthService {
                 user.getStatus().name(),
                 user.getCreatedAt()
         );
+    }
+
+    private String buildSuspendedMessage(UUID userId) {
+        String reason = null;
+        if (auditLogRepository != null && userId != null) {
+            try {
+                List<AuditLog> logs = auditLogRepository
+                        .findByTargetTypeAndTargetIdOrderByCreatedAtDesc("User", userId.toString(), PageRequest.of(0, 5))
+                        .getContent();
+                for (AuditLog log : logs) {
+                    if ("FRAUD_LOCK_DRIVER_ACCOUNT".equals(log.getAction())
+                            || "FRAUD_LOCK_AND_FREEZE".equals(log.getAction())) {
+                        String afterJson = log.getAfterState();
+                        if (afterJson != null && !afterJson.isBlank()) {
+                            ObjectMapper mapper = objectMapper != null ? objectMapper : new ObjectMapper();
+                            JsonNode node = mapper.readTree(afterJson);
+                            if (node.hasNonNull("reason") && !node.get("reason").asText().isBlank()) {
+                                reason = node.get("reason").asText().trim();
+                                break;
+                            }
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        if (reason != null && !reason.isEmpty()) {
+            return "Tài khoản của bạn đã bị tạm khóa.\nLý do: " + reason
+                    + "\nVui lòng liên hệ quản trị viên để được hỗ trợ mở khóa.";
+        }
+        return "Tài khoản của bạn đã bị tạm khóa hoặc tạm ngưng hoạt động. Vui lòng liên hệ quản trị viên để được hỗ trợ.";
     }
 }

@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:core_model/core_model.dart';
+import 'package:core_network/core_network.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -25,6 +27,11 @@ class DriverHomeScreen extends StatefulWidget {
 
 class _DriverHomeScreenState extends State<DriverHomeScreen> {
   LocationPingService? _locationPingService;
+  final StompService _enforcementStomp = StompService();
+  StreamSubscription<Map<String, dynamic>>? _enforcementSub;
+  String? _subscribedDriverId;
+  bool _enforcementDialogShowing = false;
+  TripModel? _activeTrip;
 
   @override
   void initState() {
@@ -32,14 +39,178 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
     final driverRepo = context.read<DriverRepository>();
     _locationPingService = LocationPingService(driverRepository: driverRepo);
     _locationPingService!.incomingDispatchNotifier.addListener(_onIncomingDispatchChanged);
+    final driverCubit = context.read<DriverCubit>();
+    if (driverCubit.state is DriverLoaded) {
+      _ensureEnforcementSubscribed((driverCubit.state as DriverLoaded).profile.driverId);
+    }
+    driverCubit.loadProfile();
+    _loadActiveTrip();
+  }
+
+  Future<void> _loadActiveTrip() async {
+    try {
+      final driverRepo = context.read<DriverRepository>();
+      final current = await driverRepo.getCurrentTrip();
+      if (!mounted) return;
+      final isOngoing = current != null &&
+          (current.status == TripStatus.matched ||
+              current.status == TripStatus.driverArriving ||
+              current.status == TripStatus.arrived ||
+              current.status == TripStatus.inTrip);
+      setState(() {
+        _activeTrip = isOngoing ? current : null;
+      });
+    } catch (_) {
+      // Ignore transient error when checking active trip
+    }
+  }
+
+  Future<void> _openActiveTripScreen(DriverTripModel trip) async {
+    final driverRepo = context.read<DriverRepository>();
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => DriverActiveTripScreen(
+          initialTrip: trip,
+          driverRepository: driverRepo,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    await _loadActiveTrip();
     context.read<DriverCubit>().loadProfile();
+  }
+
+  DriverTripModel _toDriverTripModel(TripModel trip) {
+    final fare = trip.finalAmountVnd > 0 ? trip.finalAmountVnd : trip.fareAmountVnd;
+    return DriverTripModel(
+      tripId: trip.tripId,
+      tripCode: trip.tripCode,
+      status: trip.status,
+      customerName: 'Hành khách Green Mobility',
+      customerPhone: '',
+      pickupAddress: trip.pickupAddress,
+      pickupLat: trip.pickupLat,
+      pickupLng: trip.pickupLng,
+      dropoffAddress: trip.dropoffAddress,
+      dropoffLat: trip.dropoffLat,
+      dropoffLng: trip.dropoffLng,
+      estimatedDistanceKm: trip.estimatedDistanceKm,
+      netIncomeVnd: fare * 0.8,
+      co2SavedGrams: trip.co2SavedGrams,
+      matchedAt: trip.matchedAt,
+    );
   }
 
   @override
   void dispose() {
+    _enforcementSub?.cancel();
+    _enforcementStomp.disconnect();
     _locationPingService?.incomingDispatchNotifier.removeListener(_onIncomingDispatchChanged);
     _locationPingService?.dispose();
     super.dispose();
+  }
+
+  Future<void> _ensureEnforcementSubscribed(String? driverId) async {
+    if (driverId == null || driverId.isEmpty || _subscribedDriverId == driverId) return;
+    _subscribedDriverId = driverId;
+    try {
+      final apiClient = context.read<DriverRepository>().driverApi.apiClient;
+      final token = await apiClient.tokenStorage.getToken();
+      if (token == null || token.isEmpty || !mounted) return;
+      _enforcementStomp.connect(ApiClient.defaultWsUrl, token);
+      await _enforcementSub?.cancel();
+      _enforcementSub = _enforcementStomp
+          .subscribe('/topic/driver-enforcement/$driverId')
+          .listen((data) {
+        if (!mounted) return;
+        _handleEnforcementEvent(data);
+      });
+    } catch (_) {}
+  }
+
+  void _handleEnforcementEvent(Map<String, dynamic> data) {
+    final action = (data['action'] ?? '').toString().toUpperCase();
+    final title = (data['title'] ?? 'Thông báo từ Quản trị viên').toString();
+    final message = (data['message'] ?? '').toString();
+
+    if (action == 'FORCE_OFFLINE' || action == 'ACCOUNT_LOCKED') {
+      _locationPingService?.stop();
+      if (mounted) {
+        context.read<DriverCubit>().updateShiftLocally(false);
+      }
+    }
+
+    if (_enforcementDialogShowing || !mounted) return;
+    _enforcementDialogShowing = true;
+
+    final isLocked = action == 'ACCOUNT_LOCKED';
+    final isWarning = action == 'WARNING';
+    final isUnfrozen = action == 'WALLET_UNFROZEN';
+    final Color accent = isLocked
+        ? GreenColors.errorRed
+        : isUnfrozen
+            ? GreenColors.primaryEmerald
+            : isWarning
+                ? GreenColors.accentGold
+                : Colors.orangeAccent;
+    final IconData icon = isLocked
+        ? Icons.lock_person_rounded
+        : isUnfrozen
+            ? Icons.lock_open_rounded
+            : action == 'WALLET_FROZEN'
+                ? Icons.ac_unit_rounded
+                : action == 'FORCE_OFFLINE'
+                    ? Icons.power_settings_new_rounded
+                    : Icons.warning_amber_rounded;
+
+    showDialog(
+      context: context,
+      barrierDismissible: !isLocked,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: GreenColors.surfaceDark,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: accent.withValues(alpha: 0.5)),
+        ),
+        title: Row(
+          children: [
+            Icon(icon, color: accent, size: 24),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                title,
+                style: TextStyle(color: accent, fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          message.isNotEmpty ? message : 'Hệ thống đã áp dụng biện pháp xử lý an toàn lên tài khoản của bạn.',
+          style: const TextStyle(color: Colors.white70, fontSize: 13.5, height: 1.45),
+        ),
+        actions: [
+          ElevatedButton(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              if (isLocked && mounted) {
+                context.read<AuthCubit>().logout();
+              }
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: accent,
+              foregroundColor: isLocked ? Colors.white : GreenColors.backgroundDark,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            child: Text(
+              isLocked ? 'Đã hiểu (Đăng xuất)' : 'Đã hiểu',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
+    ).whenComplete(() {
+      _enforcementDialogShowing = false;
+    });
   }
 
   void _openKycWizard(DriverProfile? profile) {
@@ -74,18 +245,26 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
       // Turn shift off
       try {
         await context.read<DriverRepository>().endShift();
+        if (mounted) {
+          context.read<DriverCubit>().updateShiftLocally(false);
+          _locationPingService?.stop();
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Đã tắt ca làm việc (Ngoại tuyến). Dừng phát tín hiệu GPS và đã xóa vị trí khỏi hệ thống.'),
+              backgroundColor: Colors.white24,
+            ),
+          );
+        }
       } catch (e) {
-        debugPrint('Lỗi tắt ca trên backend: $e');
-      }
-      if (mounted) {
-        context.read<DriverCubit>().updateShiftLocally(false);
-        _locationPingService?.stop();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Đã tắt ca làm việc (Ngoại tuyến). Dừng phát tín hiệu GPS và đã xóa vị trí khỏi hệ thống.'),
-            backgroundColor: Colors.white24,
-          ),
-        );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(e.toString().replaceAll('Exception: ', '')),
+              backgroundColor: GreenColors.errorRed,
+            ),
+          );
+        }
+        await _loadActiveTrip();
       }
     }
   }
@@ -107,15 +286,127 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
     _locationPingService?.setDispatchModalShowing(false);
 
     if (acceptedTrip != null && mounted) {
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => DriverActiveTripScreen(
-            initialTrip: acceptedTrip,
-            driverRepository: driverRepo,
-          ),
-        ),
-      );
+      await _openActiveTripScreen(acceptedTrip);
     }
+  }
+
+  Widget _buildActiveTripResumeBanner(TripModel trip) {
+    return GestureDetector(
+      onTap: () => _openActiveTripScreen(_toDriverTripModel(trip)),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFF065F46), Color(0xFF0F766E)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: GreenColors.primaryEmerald, width: 1.5),
+          boxShadow: [
+            BoxShadow(
+              color: GreenColors.primaryEmerald.withValues(alpha: 0.25),
+              blurRadius: 14,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.navigation_rounded, color: Colors.white, size: 20),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'CUỐC XE ĐANG THỰC HIỆN • #${trip.tripCode}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFFA7F3D0),
+                          letterSpacing: 0.4,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Trạng thái: ${TripStatus.getLabel(trip.status)}',
+                        style: const TextStyle(fontSize: 12, color: Colors.white, fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: GreenColors.primaryEmerald,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Tiếp tục',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w900,
+                          color: GreenColors.backgroundDark,
+                        ),
+                      ),
+                      SizedBox(width: 4),
+                      Icon(Icons.arrow_forward_rounded, size: 15, color: GreenColors.backgroundDark),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                const Icon(Icons.radio_button_checked, size: 14, color: Color(0xFFA7F3D0)),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    trip.pickupAddress,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12, color: Colors.white),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                const Icon(Icons.location_on, size: 14, color: GreenColors.electricCyan),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    trip.dropoffAddress,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12, color: Colors.white70),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
 
@@ -123,6 +414,12 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
   Widget build(BuildContext context) {
     return BlocConsumer<DriverCubit, DriverState>(
       listener: (context, state) {
+        if (state is DriverLoaded) {
+          _ensureEnforcementSubscribed(state.profile.driverId);
+          if (state.profile.isActiveShift && _locationPingService != null && !_locationPingService!.isRunning) {
+            _locationPingService!.start();
+          }
+        }
         if (state is DriverError) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -196,7 +493,10 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
             ],
           ),
           body: RefreshIndicator(
-            onRefresh: () => context.read<DriverCubit>().loadProfile(),
+            onRefresh: () async {
+              await context.read<DriverCubit>().loadProfile();
+              await _loadActiveTrip();
+            },
             color: GreenColors.primaryEmerald,
             backgroundColor: GreenColors.surfaceDark,
             child: SingleChildScrollView(
@@ -205,6 +505,9 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Active Trip Resume Banner (quay lại cuốc xe đang thực hiện nếu lỡ bấm Back)
+                  if (_activeTrip != null) _buildActiveTripResumeBanner(_activeTrip!),
+
                   // KYC Status Banner
                   KycBanner(
                     kycStatus: kycStatus,
@@ -260,8 +563,8 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                                       const Text('Tọa độ hiện tại:', style: TextStyle(fontSize: 10, color: Colors.white54)),
                                       const SizedBox(height: 2),
                                       Text(
-                                        ping != null ? '${ping.lat}, ${ping.lng}' : '10.776530, 106.700981',
-                                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white),
+                                        ping != null ? '${ping.lat.toStringAsFixed(6)}, ${ping.lng.toStringAsFixed(6)}' : 'Chưa có — cập nhật qua Swagger',
+                                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white),
                                       ),
                                     ],
                                   ),

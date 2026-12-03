@@ -29,6 +29,8 @@ public class LiveTripAdminDto {
     // Customer info
     private String customerName;
     private String customerPhone;
+    private Double customerLat;
+    private Double customerLng;
 
     // Driver & Vehicle info
     private DriverSummaryDto driver;
@@ -44,6 +46,7 @@ public class LiveTripAdminDto {
     private String phase;
     private String routePolyline;
     private Long lastPingEpoch;
+    private TripSimulationStatusDto simulation;
 
     // Timestamps & Metrics
     private Instant requestedAt;
@@ -91,6 +94,12 @@ public class LiveTripAdminDto {
     public String getCustomerPhone() { return customerPhone; }
     public void setCustomerPhone(String customerPhone) { this.customerPhone = customerPhone; }
 
+    public Double getCustomerLat() { return customerLat; }
+    public void setCustomerLat(Double customerLat) { this.customerLat = customerLat; }
+
+    public Double getCustomerLng() { return customerLng; }
+    public void setCustomerLng(Double customerLng) { this.customerLng = customerLng; }
+
     public DriverSummaryDto getDriver() { return driver; }
     public void setDriver(DriverSummaryDto driver) { this.driver = driver; }
 
@@ -123,6 +132,9 @@ public class LiveTripAdminDto {
 
     public Long getLastPingEpoch() { return lastPingEpoch; }
     public void setLastPingEpoch(Long lastPingEpoch) { this.lastPingEpoch = lastPingEpoch; }
+
+    public TripSimulationStatusDto getSimulation() { return simulation; }
+    public void setSimulation(TripSimulationStatusDto simulation) { this.simulation = simulation; }
 
     public Instant getRequestedAt() { return requestedAt; }
     public void setRequestedAt(Instant requestedAt) { this.requestedAt = requestedAt; }

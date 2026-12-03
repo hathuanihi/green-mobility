@@ -3,6 +3,7 @@ library core_map;
 export 'src/goong_config.dart';
 export 'src/polyline_decoder.dart';
 export 'src/goong_route_map_view.dart';
+export 'src/location_service.dart';
 
 class MapDefaults {
   // Tọa độ mặc định: Trung tâm Quận 1, TP. Hồ Chí Minh

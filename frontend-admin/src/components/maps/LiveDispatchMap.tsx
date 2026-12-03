@@ -101,44 +101,58 @@ export default function LiveDispatchMap({ trips, onSelectTrip }: LiveDispatchMap
 
       searchingTrips.forEach((trip) => {
         if (!trip.pickupLng || !trip.pickupLat) return;
+        const vEmoji =
+          trip.vehicleType === "ELECTRIC_MOTORBIKE"
+            ? "🛵"
+            : trip.vehicleType === "ELECTRIC_CAR_7SEAT"
+            ? "🚙"
+            : "🚗";
         const el = document.createElement("div");
-        el.className = "goong-marker-searching cursor-pointer relative group";
         el.innerHTML = `
-          <div class="w-8 h-8 rounded-full bg-amber-500/20 animate-ping absolute -top-1 -left-1"></div>
-          <div class="w-6 h-6 rounded-full bg-amber-500/40 border-2 border-amber-400 flex items-center justify-center shadow-lg shadow-amber-500/50">
-            <span class="text-xs">🛵</span>
+          <div class="relative cursor-pointer flex items-center justify-center">
+            <div class="w-8 h-8 rounded-full bg-amber-500/20 animate-ping absolute pointer-events-none"></div>
+            <div class="w-6 h-6 rounded-full bg-amber-500/40 border-2 border-amber-400 flex items-center justify-center shadow-lg shadow-amber-500/50">
+              <span class="text-xs">${vEmoji}</span>
+            </div>
           </div>
         `;
         el.addEventListener("click", () => onSelectTrip(trip));
         el.addEventListener("mouseenter", () => setHoveredTrip(trip));
         el.addEventListener("mouseleave", () => setHoveredTrip(null));
-        const marker = new maplibregl.Marker({ element: el })
+        const marker = new maplibregl.Marker({ element: el, anchor: "center" })
           .setLngLat([trip.pickupLng, trip.pickupLat])
           .addTo(map);
         markersRef.current.push(marker);
       });
 
       activeTrips.forEach((trip) => {
+        const vEmoji =
+          trip.vehicleType === "ELECTRIC_MOTORBIKE"
+            ? "🛵"
+            : trip.vehicleType === "ELECTRIC_CAR_7SEAT"
+            ? "🚙"
+            : "🚗";
         if (trip.pickupLng && trip.pickupLat) {
           const el = document.createElement("div");
-          el.className = "goong-marker-active cursor-pointer relative group";
           el.innerHTML = `
-            <div class="w-7 h-7 rounded-full bg-emerald-500/30 border-2 border-emerald-400 flex items-center justify-center shadow-lg shadow-emerald-500/50">
-              <span class="text-xs">🚗</span>
+            <div class="relative cursor-pointer flex items-center justify-center">
+              <div class="w-7 h-7 rounded-full bg-emerald-500/30 border-2 border-emerald-400 flex items-center justify-center shadow-lg shadow-emerald-500/50">
+                <span class="text-xs">${vEmoji}</span>
+              </div>
             </div>
           `;
           el.addEventListener("click", () => onSelectTrip(trip));
           el.addEventListener("mouseenter", () => setHoveredTrip(trip));
           el.addEventListener("mouseleave", () => setHoveredTrip(null));
-          const marker = new maplibregl.Marker({ element: el })
+          const marker = new maplibregl.Marker({ element: el, anchor: "center" })
             .setLngLat([trip.pickupLng, trip.pickupLat])
             .addTo(map);
           markersRef.current.push(marker);
         }
         if (trip.dropoffLng && trip.dropoffLat) {
           const dropEl = document.createElement("div");
-          dropEl.className = "w-4 h-4 rounded-full bg-cyan-400 border-2 border-slate-950 shadow-md";
-          const dropMarker = new maplibregl.Marker({ element: dropEl })
+          dropEl.innerHTML = `<div class="w-4 h-4 rounded-full bg-cyan-400 border-2 border-slate-950 shadow-md"></div>`;
+          const dropMarker = new maplibregl.Marker({ element: dropEl, anchor: "center" })
             .setLngLat([trip.dropoffLng, trip.dropoffLat])
             .addTo(map);
           markersRef.current.push(dropMarker);
@@ -167,46 +181,109 @@ export default function LiveDispatchMap({ trips, onSelectTrip }: LiveDispatchMap
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
 
+      // Vẽ đường nối điểm đón -> điểm trả cho các chuyến đang hoạt động
+      const routeFeatures: GeoJSON.Feature[] = [];
+      activeTrips.forEach((trip) => {
+        if (trip.pickupLng && trip.pickupLat && trip.dropoffLng && trip.dropoffLat) {
+          routeFeatures.push({
+            type: "Feature",
+            properties: { tripId: trip.tripId },
+            geometry: {
+              type: "LineString",
+              coordinates: [
+                [trip.pickupLng, trip.pickupLat],
+                [trip.dropoffLng, trip.dropoffLat],
+              ],
+            },
+          });
+        }
+      });
+
+      try {
+        if (!map.getSource("dispatch-trip-lines")) {
+          map.addSource("dispatch-trip-lines", {
+            type: "geojson",
+            data: { type: "FeatureCollection", features: routeFeatures },
+          });
+          map.addLayer({
+            id: "dispatch-trip-lines-layer",
+            type: "line",
+            source: "dispatch-trip-lines",
+            layout: { "line-join": "round", "line-cap": "round" },
+            paint: {
+              "line-color": "#10b981",
+              "line-width": 3.5,
+              "line-opacity": 0.75,
+              "line-dasharray": [2, 1.5],
+            },
+          });
+        } else {
+          (map.getSource("dispatch-trip-lines") as maplibregl.GeoJSONSource).setData({
+            type: "FeatureCollection",
+            features: routeFeatures,
+          });
+        }
+      } catch {
+        // Style might still be loading
+      }
+
       searchingTrips.forEach((trip) => {
         if (!trip.pickupLng || !trip.pickupLat) return;
+        const vEmoji =
+          trip.vehicleType === "ELECTRIC_MOTORBIKE"
+            ? "🛵"
+            : trip.vehicleType === "ELECTRIC_CAR_7SEAT"
+            ? "🚙"
+            : "🚗";
         const el = document.createElement("div");
-        el.className = "goong-marker-searching cursor-pointer relative group";
         el.innerHTML = `
-          <div class="w-8 h-8 rounded-full bg-amber-500/20 animate-ping absolute -top-1 -left-1"></div>
-          <div class="w-6 h-6 rounded-full bg-amber-500/40 border-2 border-amber-400 flex items-center justify-center shadow-lg shadow-amber-500/50">
-            <span class="text-xs">🛵</span>
+          <div class="relative cursor-pointer flex items-center justify-center">
+            <div class="w-8 h-8 rounded-full bg-amber-500/20 animate-ping absolute pointer-events-none"></div>
+            <div class="w-6 h-6 rounded-full bg-amber-500/40 border-2 border-amber-400 flex items-center justify-center shadow-lg shadow-amber-500/50">
+              <span class="text-xs">${vEmoji}</span>
+            </div>
           </div>
         `;
         el.addEventListener("click", () => onSelectTrip(trip));
         el.addEventListener("mouseenter", () => setHoveredTrip(trip));
         el.addEventListener("mouseleave", () => setHoveredTrip(null));
-        new maplibregl.Marker({ element: el })
+        const marker = new maplibregl.Marker({ element: el, anchor: "center" })
           .setLngLat([trip.pickupLng, trip.pickupLat])
           .addTo(map);
+        markersRef.current.push(marker);
       });
 
       activeTrips.forEach((trip) => {
+        const vEmoji =
+          trip.vehicleType === "ELECTRIC_MOTORBIKE"
+            ? "🛵"
+            : trip.vehicleType === "ELECTRIC_CAR_7SEAT"
+            ? "🚙"
+            : "🚗";
         if (trip.pickupLng && trip.pickupLat) {
           const el = document.createElement("div");
-          el.className = "goong-marker-active cursor-pointer relative group";
           el.innerHTML = `
-            <div class="w-7 h-7 rounded-full bg-emerald-500/30 border-2 border-emerald-400 flex items-center justify-center shadow-lg shadow-emerald-500/50">
-              <span class="text-xs">🚗</span>
+            <div class="relative cursor-pointer flex items-center justify-center">
+              <div class="w-7 h-7 rounded-full bg-emerald-500/30 border-2 border-emerald-400 flex items-center justify-center shadow-lg shadow-emerald-500/50">
+                <span class="text-xs">${vEmoji}</span>
+              </div>
             </div>
           `;
           el.addEventListener("click", () => onSelectTrip(trip));
           el.addEventListener("mouseenter", () => setHoveredTrip(trip));
           el.addEventListener("mouseleave", () => setHoveredTrip(null));
-          new maplibregl.Marker({ element: el })
+          const marker = new maplibregl.Marker({ element: el, anchor: "center" })
             .setLngLat([trip.pickupLng, trip.pickupLat])
             .addTo(map);
+          markersRef.current.push(marker);
         }
         if (trip.dropoffLng && trip.dropoffLat) {
           const dropEl = document.createElement("div");
-          dropEl.className = "w-4 h-4 rounded-full bg-cyan-400 border-2 border-slate-950 shadow-md";
-          new maplibregl.Marker({ element: dropEl })
+          dropEl.innerHTML = `<div class="w-4 h-4 rounded-full bg-cyan-400 border-2 border-slate-950 shadow-md"></div>`;
+          const dropMarker = new maplibregl.Marker({ element: dropEl, anchor: "center" })
             .setLngLat([trip.dropoffLng, trip.dropoffLat])
             .addTo(map);
+          markersRef.current.push(dropMarker);
         }
       });
     };
@@ -417,7 +494,11 @@ export default function LiveDispatchMap({ trips, onSelectTrip }: LiveDispatchMap
                 <circle cx={pos.x} cy={pos.y} r="16" fill="#10b981" fillOpacity="0.15" />
                 <circle cx={pos.x} cy={pos.y} r="7" fill="#10b981" filter="url(#glow-emerald)" />
                 <text x={pos.x - 8} y={pos.y - 12} fontSize="11">
-                  🚗
+                  {trip.vehicleType === "ELECTRIC_MOTORBIKE"
+                    ? "🛵"
+                    : trip.vehicleType === "ELECTRIC_CAR_7SEAT"
+                    ? "🚙"
+                    : "🚗"}
                 </text>
               </g>
             );

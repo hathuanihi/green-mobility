@@ -6,11 +6,13 @@ import 'package:flutter/material.dart';
 class WalletScreen extends StatefulWidget {
   final WalletApi walletApi;
   final IncentiveApi? incentiveApi;
+  final int refreshTick;
 
   const WalletScreen({
     super.key,
     required this.walletApi,
     this.incentiveApi,
+    this.refreshTick = 0,
   });
 
   @override
@@ -32,8 +34,18 @@ class _WalletScreenState extends State<WalletScreen> {
     _loadAll();
   }
 
-  Future<void> _loadAll() async {
-    setState(() => _isLoadingBalance = true);
+  @override
+  void didUpdateWidget(covariant WalletScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshTick != widget.refreshTick) {
+      _loadAll(silent: true);
+    }
+  }
+
+  Future<void> _loadAll({bool silent = false}) async {
+    if (!silent) {
+      setState(() => _isLoadingBalance = true);
+    }
     try {
       final futures = <Future<dynamic>>[
         widget.walletApi.getBalance(),
@@ -379,22 +391,20 @@ class _WalletScreenState extends State<WalletScreen> {
             const SizedBox(height: 18),
             Row(
               children: [
-                ChoiceChip(
-                  label: const Text('Biến động VNĐ'),
-                  selected: _historyTabIndex == 0,
-                  selectedColor: GreenColors.primaryEmerald,
-                  backgroundColor: GreenColors.surfaceDark,
-                  labelStyle: TextStyle(color: _historyTabIndex == 0 ? GreenColors.backgroundDark : Colors.white),
-                  onSelected: (_) => setState(() => _historyTabIndex = 0),
+                Expanded(
+                  child: _buildHistoryTabButton(
+                    label: 'Biến động VNĐ',
+                    selected: _historyTabIndex == 0,
+                    onTap: () => setState(() => _historyTabIndex = 0),
+                  ),
                 ),
                 const SizedBox(width: 8),
-                ChoiceChip(
-                  label: const Text('Sổ cái PCC & Điểm Xanh'),
-                  selected: _historyTabIndex == 1,
-                  selectedColor: GreenColors.primaryEmerald,
-                  backgroundColor: GreenColors.surfaceDark,
-                  labelStyle: TextStyle(color: _historyTabIndex == 1 ? GreenColors.backgroundDark : Colors.white),
-                  onSelected: (_) => setState(() => _historyTabIndex = 1),
+                Expanded(
+                  child: _buildHistoryTabButton(
+                    label: 'Sổ cái PCC & Điểm Xanh',
+                    selected: _historyTabIndex == 1,
+                    onTap: () => setState(() => _historyTabIndex = 1),
+                  ),
                 ),
               ],
             ),
@@ -404,6 +414,52 @@ class _WalletScreenState extends State<WalletScreen> {
             else
               ..._incentiveEntries.map(_buildIncentiveTxRow),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHistoryTabButton({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: selected ? GreenColors.primaryEmerald : GreenColors.surfaceDark,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: selected ? GreenColors.primaryEmerald : GreenColors.cardBorder,
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (selected) ...[
+                const Icon(Icons.check_rounded, size: 15, color: GreenColors.backgroundDark),
+                const SizedBox(width: 4),
+              ],
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: selected ? GreenColors.backgroundDark : Colors.white,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 12.5,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

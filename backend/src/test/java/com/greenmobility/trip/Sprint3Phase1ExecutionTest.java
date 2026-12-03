@@ -267,6 +267,49 @@ class Sprint3Phase1ExecutionTest {
     }
 
     @Test
+    @DisplayName("AC-07b: Từ chối hoàn thành chuyến đi khi tài xế còn cách điểm trả > 200m")
+    void testCompleteTrip_TooFarFromDropoff_ThrowsBadRequest() {
+        mockTrip.setStatus(TripStatus.IN_TRIP);
+        when(tripRepository.findById(tripId)).thenReturn(Optional.of(mockTrip));
+        // Tài xế đang ở điểm đón (cách điểm trả ~15km > 200m)
+        when(tripTrackingRedisService.getDriverLatestLocation(driverId))
+                .thenReturn(Map.of(
+                        "lat", String.valueOf(mockTrip.getPickupLat()),
+                        "lng", String.valueOf(mockTrip.getPickupLng())
+                ));
+
+        BadRequestException ex = assertThrows(BadRequestException.class,
+                () -> tripService.completeTrip(driverId, tripId));
+        assertTrue(ex.getMessage().contains("điểm trả"));
+        assertTrue(ex.getMessage().contains("200m"));
+        assertEquals(TripStatus.IN_TRIP, mockTrip.getStatus());
+        verify(tripRepository, never()).save(any(Trip.class));
+    }
+
+    @Test
+    @DisplayName("AC-07c: Cho phép hoàn thành chuyến đi khi tài xế cách điểm trả <= 200m")
+    void testCompleteTrip_Within200mOfDropoff_Success() {
+        mockTrip.setStatus(TripStatus.IN_TRIP);
+        mockTrip.setStartedTripAt(Instant.now().minusSeconds(1200));
+        when(tripRepository.findById(tripId)).thenReturn(Optional.of(mockTrip));
+        when(tripRepository.save(any(Trip.class))).thenAnswer(i -> i.getArgument(0));
+        when(driverProfileRepository.findById(driverId)).thenReturn(Optional.of(mockDriverProfile));
+        // Tài xế cách điểm trả ~55m (<= 200m)
+        when(tripTrackingRedisService.getDriverLatestLocation(driverId))
+                .thenReturn(Map.of(
+                        "lat", String.valueOf(mockTrip.getDropoffLat() - 0.0005),
+                        "lng", String.valueOf(mockTrip.getDropoffLng())
+                ));
+        when(gpsTelemetryService.getPointsByTripAndPhase(tripId.toString(), "IN_TRIP")).thenReturn(List.of());
+
+        TripCompleteSummaryDto summary = tripService.completeTrip(driverId, tripId);
+
+        assertNotNull(summary);
+        assertEquals("COMPLETED", summary.getStatus());
+        assertEquals(TripStatus.COMPLETED, mockTrip.getStatus());
+    }
+
+    @Test
     @DisplayName("AC-11: Tài xế hủy cuốc xe khi đang đến đón (DRIVER_ARRIVING -> CANCELLED)")
     void testCancelByDriver_Success() {
         mockTrip.setStatus(TripStatus.DRIVER_ARRIVING);

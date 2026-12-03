@@ -21,6 +21,7 @@ class SearchingRadarScreen extends StatefulWidget {
 
 class _SearchingRadarScreenState extends State<SearchingRadarScreen> with SingleTickerProviderStateMixin {
   late AnimationController _radarController;
+  Timer? _clockTimer;
   Timer? _matchTimer;
   int _secondsElapsed = 0;
   bool _isCancelling = false;
@@ -33,21 +34,33 @@ class _SearchingRadarScreenState extends State<SearchingRadarScreen> with Single
       duration: const Duration(seconds: 2),
     )..repeat();
 
+    // Bộ đếm đồng hồ chuẩn từng 1 giây
+    _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() {
+        _secondsElapsed++;
+      });
+    });
+
     // Real-time backend status polling: check trip state every 1.5 seconds
     _matchTimer = Timer.periodic(const Duration(milliseconds: 1500), (timer) async {
       if (!mounted) return;
-      setState(() {
-        _secondsElapsed = (_secondsElapsed + 1.5).round();
-      });
 
       try {
         final updatedTrip = await widget.tripRepository.getTripDetails(widget.trip.tripId);
         if (!mounted) return;
 
-        if (updatedTrip.status == TripStatus.matched && updatedTrip.driver != null) {
+        final isMatchedOrActive = updatedTrip.status == TripStatus.matched ||
+            updatedTrip.status == TripStatus.driverArriving ||
+            updatedTrip.status == TripStatus.arrived ||
+            updatedTrip.status == TripStatus.inTrip;
+
+        if (isMatchedOrActive && updatedTrip.driver != null) {
+          _clockTimer?.cancel();
           timer.cancel();
           _navigateToActiveTrip(updatedTrip);
         } else if (updatedTrip.status == TripStatus.cancelled) {
+          _clockTimer?.cancel();
           timer.cancel();
           _handleTripCancelled(updatedTrip.cancelReason);
         }
@@ -105,6 +118,7 @@ class _SearchingRadarScreenState extends State<SearchingRadarScreen> with Single
     setState(() {
       _isCancelling = true;
     });
+    _clockTimer?.cancel();
     _matchTimer?.cancel();
 
     try {
@@ -121,6 +135,7 @@ class _SearchingRadarScreenState extends State<SearchingRadarScreen> with Single
   @override
   void dispose() {
     _radarController.dispose();
+    _clockTimer?.cancel();
     _matchTimer?.cancel();
     super.dispose();
   }

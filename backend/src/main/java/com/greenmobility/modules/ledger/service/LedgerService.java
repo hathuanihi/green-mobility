@@ -33,16 +33,16 @@ public class LedgerService implements LedgerModuleApi {
     private final AuditLogService auditLogService;
 
     public LedgerService(LedgerAccountRepository accountRepository,
-                         LedgerTransactionRepository transactionRepository,
-                         LedgerEntryRepository entryRepository) {
+            LedgerTransactionRepository transactionRepository,
+            LedgerEntryRepository entryRepository) {
         this(accountRepository, transactionRepository, entryRepository, null);
     }
 
     @Autowired
     public LedgerService(LedgerAccountRepository accountRepository,
-                         LedgerTransactionRepository transactionRepository,
-                         LedgerEntryRepository entryRepository,
-                         @Autowired(required = false) AuditLogService auditLogService) {
+            LedgerTransactionRepository transactionRepository,
+            LedgerEntryRepository entryRepository,
+            @Autowired(required = false) AuditLogService auditLogService) {
         this.accountRepository = accountRepository;
         this.transactionRepository = transactionRepository;
         this.entryRepository = entryRepository;
@@ -67,7 +67,8 @@ public class LedgerService implements LedgerModuleApi {
                     "Giao dịch sổ cái phải có ít nhất 2 bút toán đối ứng");
         }
 
-        // 2. Collect distinct account IDs and lock in ascending UUID order (deadlock-free)
+        // 2. Collect distinct account IDs and lock in ascending UUID order
+        // (deadlock-free)
         List<UUID> sortedAccountIds = request.entries().stream()
                 .map(PostingEntry::accountId)
                 .distinct()
@@ -131,8 +132,7 @@ public class LedgerService implements LedgerModuleApi {
                 request.idempotencyKey(),
                 request.referenceType(),
                 request.referenceId(),
-                request.reversalOf()
-        );
+                request.reversalOf());
         LedgerTransaction savedTx = transactionRepository.save(tx);
 
         // 5. Apply each entry, enforce frozen/non-negative checks, save entries
@@ -144,7 +144,8 @@ public class LedgerService implements LedgerModuleApi {
             if (!request.bypassFrozenCheck() && account.isFrozen() && entry.entryType() == EntryType.DEBIT) {
                 throw new PaymentBusinessException(HttpStatus.CONFLICT, "WALLET_FROZEN",
                         "Ví đang bị đóng băng do kiểm tra an toàn: "
-                                + (account.getFrozenReason() != null ? account.getFrozenReason() : account.getAccountNumber()));
+                                + (account.getFrozenReason() != null ? account.getFrozenReason()
+                                        : account.getAccountNumber()));
             }
 
             BigDecimal currentBalance = account.getBalance();
@@ -156,7 +157,7 @@ public class LedgerService implements LedgerModuleApi {
                 log.warn("Insufficient funds for account {}: current={}, required deduction={}",
                         account.getAccountNumber(), currentBalance, amount);
                 throw new PaymentBusinessException(HttpStatus.CONFLICT, "WALLET_INSUFFICIENT_BALANCE",
-                        "Số dư tài khoản không đủ để thực hiện giao dịch: " + account.getAccountNumber());
+                        "Số dư tài khoản không đủ để thực hiện giao dịch");
             }
 
             account.setBalance(newBalance);
@@ -167,8 +168,7 @@ public class LedgerService implements LedgerModuleApi {
                     account.getId(),
                     entry.entryType(),
                     amount,
-                    newBalance
-            );
+                    newBalance);
             entryRepository.save(ledgerEntry);
         }
 
@@ -179,10 +179,11 @@ public class LedgerService implements LedgerModuleApi {
 
     @Transactional
     public LedgerAccount getOrCreateAccount(String accountNumber, UUID ownerId, AccountType accountType,
-                                            String currency, boolean allowNegative) {
+            String currency, boolean allowNegative) {
         return accountRepository.findByAccountNumber(accountNumber)
                 .orElseGet(() -> {
-                    accountRepository.insertIfNotExists(accountNumber, ownerId, accountType.name(), currency, allowNegative);
+                    accountRepository.insertIfNotExists(accountNumber, ownerId, accountType.name(), currency,
+                            allowNegative);
                     return accountRepository.findByAccountNumber(accountNumber)
                             .orElseGet(() -> accountRepository.save(
                                     new LedgerAccount(accountNumber, ownerId, accountType, currency, allowNegative)));
@@ -264,7 +265,7 @@ public class LedgerService implements LedgerModuleApi {
     @Override
     @Transactional
     public LedgerTransaction reverseTransaction(UUID adminId, String adminEmail, UUID transactionId,
-                                              String reason, String ipAddress) {
+            String reason, String ipAddress) {
         if (reason == null || reason.trim().length() < 10) {
             throw new PaymentBusinessException(HttpStatus.BAD_REQUEST, "LEDGER_REVERSAL_INVALID_REASON",
                     "Lý do đảo giao dịch bắt buộc tối thiểu 10 ký tự");
@@ -292,8 +293,7 @@ public class LedgerService implements LedgerModuleApi {
                 .map(e -> new PostingEntry(
                         e.getAccountId(),
                         e.getEntryType() == EntryType.DEBIT ? EntryType.CREDIT : EntryType.DEBIT,
-                        e.getAmount()
-                ))
+                        e.getAmount()))
                 .toList();
 
         PostingRequest req = new PostingRequest(
@@ -306,15 +306,15 @@ public class LedgerService implements LedgerModuleApi {
                 orig.getId(),
                 orig.getId(),
                 reversedEntries,
-                true
-        );
+                true);
         LedgerTransaction revTx = post(req);
 
         if (auditLogService != null) {
             auditLogService.record(adminId, adminEmail, "ADMIN_LEDGER_REVERSAL",
                     "LedgerTransaction", orig.getId().toString(),
                     Map.of("originalTxCode", orig.getTransactionCode(), "type", orig.getTransactionType().name()),
-                    Map.of("reversalTxId", revTx.getId(), "reversalTxCode", revTx.getTransactionCode(), "reason", reason.trim()),
+                    Map.of("reversalTxId", revTx.getId(), "reversalTxCode", revTx.getTransactionCode(), "reason",
+                            reason.trim()),
                     ipAddress);
         }
         return revTx;
@@ -323,7 +323,7 @@ public class LedgerService implements LedgerModuleApi {
     @Override
     @Transactional
     public LedgerAccount freezeUserCarbonWallets(UUID userId, UUID adminId, String adminEmail,
-                                                   String reason, String ipAddress) {
+            String reason, String ipAddress) {
         String cleanReason = (reason != null && !reason.isBlank()) ? reason.trim() : "Tạm đóng băng kiểm tra gian lận";
         LedgerAccount pccWallet = getOrCreateCarbonWallet(userId);
         LedgerAccount ptsWallet = getOrCreatePointsWallet(userId);
@@ -350,7 +350,7 @@ public class LedgerService implements LedgerModuleApi {
     @Override
     @Transactional
     public LedgerAccount unfreezeUserCarbonWallets(UUID userId, UUID adminId, String adminEmail,
-                                                     String reason, String ipAddress) {
+            String reason, String ipAddress) {
         LedgerAccount pccWallet = getOrCreateCarbonWallet(userId);
         LedgerAccount ptsWallet = getOrCreatePointsWallet(userId);
 

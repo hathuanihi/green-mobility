@@ -11,6 +11,8 @@ import com.greenmobility.modules.payment.dto.WalletDtos;
 import com.greenmobility.modules.payment.repository.PaymentRepository;
 import com.greenmobility.modules.trip.api.TripModuleApi;
 import com.greenmobility.modules.trip.api.TripSnapshotDto;
+import com.greenmobility.modules.trip.entity.TripStatus;
+import com.greenmobility.modules.trip.event.TripCompletedEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -190,8 +192,44 @@ public class DriverEarningsService {
 
     @Transactional
     public void confirmCashCollected(UUID driverUserId, UUID tripId) {
-        Payment payment = paymentRepository.findActivePaymentByTripIdWithLock(tripId)
-                .orElseThrow(() -> new PaymentBusinessException(HttpStatus.NOT_FOUND, "PAYMENT_NOT_FOUND", "Không tìm thấy thanh toán"));
+        Payment payment = paymentRepository.findActivePaymentByTripIdWithLock(tripId).orElse(null);
+
+        // Nếu Outbox/RabbitMQ chưa kịp tạo bản ghi Payment ngay sau khi bấm Hoàn thành, tự khởi tạo đồng bộ
+        if (payment == null) {
+            TripSnapshotDto trip = tripModuleApi.getTrip(tripId)
+                    .orElseThrow(() -> new PaymentBusinessException(HttpStatus.NOT_FOUND, "PAYMENT_NOT_FOUND", "Không tìm thấy chuyến đi để xác nhận thanh toán"));
+
+            if (trip.driverUserId() == null || !trip.driverUserId().equals(driverUserId)) {
+                throw new PaymentBusinessException(HttpStatus.FORBIDDEN, "PAYMENT_FORBIDDEN", "Bạn không phải tài xế của chuyến đi này");
+            }
+            if (trip.tripStatus() != TripStatus.COMPLETED) {
+                throw new PaymentBusinessException(HttpStatus.CONFLICT, "TRIP_NOT_COMPLETED", "Chuyến đi chưa hoàn thành nên chưa thể xác nhận thu tiền mặt");
+            }
+            String method = trip.paymentMethod() != null ? trip.paymentMethod() : "CASH";
+            if (!"CASH".equalsIgnoreCase(method)) {
+                throw new PaymentBusinessException(HttpStatus.BAD_REQUEST, "PAYMENT_INVALID_METHOD", "Chuyến đi này không thanh toán bằng tiền mặt");
+            }
+
+            TripCompletedEvent syntheticEvent = new TripCompletedEvent(
+                    trip.id(),
+                    trip.tripCode(),
+                    trip.customerId(),
+                    trip.driverId(),
+                    null,
+                    trip.vehicleType(),
+                    trip.estimatedDistanceM(),
+                    trip.actualDistanceM(),
+                    null,
+                    null,
+                    trip.fareAmount(),
+                    trip.finalAmount(),
+                    method,
+                    null,
+                    null,
+                    trip.completedAt()
+            );
+            payment = paymentService.initiatePaymentForTrip(syntheticEvent);
+        }
 
         if (payment.getDriverUserId() == null || !payment.getDriverUserId().equals(driverUserId)) {
             throw new PaymentBusinessException(HttpStatus.FORBIDDEN, "PAYMENT_FORBIDDEN", "Bạn không phải tài xế của chuyến đi này");

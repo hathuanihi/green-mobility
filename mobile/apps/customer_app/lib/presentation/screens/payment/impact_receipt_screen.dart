@@ -54,6 +54,16 @@ class _ImpactReceiptScreenState extends State<ImpactReceiptScreen> {
     }
   }
 
+  void _handleDone() {
+    try {
+      widget.onDone();
+    } catch (_) {
+      if (mounted) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -87,7 +97,7 @@ class _ImpactReceiptScreenState extends State<ImpactReceiptScreen> {
                         ),
                         const SizedBox(height: 10),
                         TextButton(
-                          onPressed: widget.onDone,
+                          onPressed: _handleDone,
                           child: const Text('Về Trang chủ', style: TextStyle(color: GreenColors.primaryEmerald)),
                         ),
                       ],
@@ -165,7 +175,7 @@ class _ImpactReceiptScreenState extends State<ImpactReceiptScreen> {
                         ),
                         const Spacer(),
                         ElevatedButton(
-                          onPressed: widget.onDone,
+                          onPressed: _handleDone,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: GreenColors.primaryEmerald,
                             foregroundColor: GreenColors.backgroundDark,

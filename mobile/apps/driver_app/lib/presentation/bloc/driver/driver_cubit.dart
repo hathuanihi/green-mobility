@@ -35,22 +35,13 @@ class DriverCubit extends Cubit<DriverState> {
   }
 
   Future<FaceVerifyResult> verifyShiftFace(String selfiePath) async {
-    try {
-      final result = await driverRepository.verifyShiftFace(selfiePath);
-      if (result.isPassed) {
-        // Reload driver profile to update active shift state
-        final profile = await driverRepository.getProfile();
-        emit(DriverLoaded(profile));
-      }
-      return result;
-    } catch (e) {
-      return FaceVerifyResult(
-        isPassed: false,
-        similarityScore: 0.0,
-        isActiveShift: false,
-        message: e.toString().replaceAll('Exception: ', ''),
-      );
+    final result = await driverRepository.verifyShiftFace(selfiePath);
+    if (result.isPassed) {
+      // Reload driver profile to update active shift state
+      final profile = await driverRepository.getProfile();
+      emit(DriverLoaded(profile));
     }
+    return result;
   }
 
   void updateShiftLocally(bool isActive) {

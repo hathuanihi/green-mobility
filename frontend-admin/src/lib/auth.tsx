@@ -85,6 +85,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setToken(data.token);
       setUser(loggedInUser);
       localStorage.setItem("gm_admin_token", data.token);
+      if (data.refreshToken) {
+        localStorage.setItem("gm_admin_refresh_token", data.refreshToken);
+      }
       localStorage.setItem("gm_admin_user", JSON.stringify(loggedInUser));
 
       router.replace("/");
@@ -97,6 +100,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setToken(null);
     setUser(null);
     localStorage.removeItem("gm_admin_token");
+    localStorage.removeItem("gm_admin_refresh_token");
     localStorage.removeItem("gm_admin_user");
     router.replace("/login");
   };

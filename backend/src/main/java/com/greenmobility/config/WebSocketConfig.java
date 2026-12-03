@@ -62,11 +62,11 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
-        // Native WebSocket endpoint for Flutter Mobile App
-        registry.addEndpoint("/ws-connect")
+        // Native WebSocket endpoint riêng cho Flutter Mobile App (không bị SockJS ghi đè)
+        registry.addEndpoint("/ws-native")
                 .setAllowedOriginPatterns("*");
 
-        // SockJS fallback endpoint for Web Browsers / Admin
+        // SockJS endpoint cho Web Browsers / Admin (cũng hỗ trợ raw WS tại /ws-connect/websocket)
         registry.addEndpoint("/ws-connect")
                 .setAllowedOriginPatterns("*")
                 .withSockJS();

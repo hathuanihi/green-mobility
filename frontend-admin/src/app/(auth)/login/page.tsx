@@ -123,7 +123,7 @@ export default function LoginPage() {
           </form>
 
           {/* Quick Demo Login helper */}
-          <div className="pt-4 border-t border-slate-800/80">
+          {/* <div className="pt-4 border-t border-slate-800/80">
             <button
               type="button"
               onClick={fillDemoAccount}
@@ -132,7 +132,7 @@ export default function LoginPage() {
               <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
               <span>Điền nhanh tài khoản Admin Demo (0900000001)</span>
             </button>
-          </div>
+          </div> */}
         </div>
 
         {/* Security badge */}

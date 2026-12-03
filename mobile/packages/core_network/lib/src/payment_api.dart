@@ -47,7 +47,7 @@ class PaymentApi {
   Future<void> confirmCashCollected(String tripId, {String? idempotencyKey}) async {
     final key = idempotencyKey ?? ApiClient.generateIdempotencyKey();
     await apiClient.dio.post(
-      '/driver/trips/$tripId/confirm-cash',
+      '/driver/trips/$tripId/cash-collected',
       options: Options(headers: {'Idempotency-Key': key}),
     );
   }
