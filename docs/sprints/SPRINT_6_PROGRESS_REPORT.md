@@ -3,7 +3,7 @@
 > **Dự án**: Nền tảng gọi xe điện tích hợp hệ thống đo lường, báo cáo và khuyến khích giảm phát thải carbon (Green Mobility)  
 > **Giai đoạn**: **Sprint 6 — Hệ thống Khuyến khích: Điểm thưởng, Tín chỉ Carbon (PCC), Eco-Store & Sổ cái Đa tiền tệ**  
 > **Trạng thái tổng thể**: **HOÀN THÀNH 100% CÁC HẠNG MỤC SPRINT 6**  
-> **Thời gian thực hiện theo Đề cương KLTN**: 23/11/2026 – 06/12/2026 (Hoàn thành sớm: 24/11/2026)  
+> **Thời gian thực hiện theo Đề cương KLTN**: 23/11/2026 – 06/12/2026
 > **Sinh viên thực hiện**:  
 > - **Phạm Hà Anh Thư** — MSSV: 23521544  
 > - **Nguyễn Minh Thiện** — MSSV: 23521484  
