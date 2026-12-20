@@ -7,25 +7,28 @@ import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Calculates actual trip distance from sequential GPS telemetry points.
- * Applies noise filtering to remove GPS anomalies (jumps, speed spikes, low accuracy).
+ * Applies noise filtering to remove GPS anomalies (jumps, speed spikes, low accuracy,
+ * non-increasing timestamps, and stationary jitter).
  *
- * Algorithm: Sequential Haversine Summation with noise filtering.
- * D_actual = Σ Haversine(P_i, P_{i+1}) for all valid consecutive point pairs.
+ * Algorithm: Sequential Haversine Summation anchored on {@code lastValidPoint}
+ * so anomalous intermediate points are cleanly bridged.
  */
 @Service
 public class ActualDistanceCalculator {
 
     private static final Logger log = LoggerFactory.getLogger(ActualDistanceCalculator.class);
-    private static final double EARTH_RADIUS_METERS = 6_371_000.0;
 
     // Noise filter thresholds
-    private static final double MAX_SPEED_KMH = 120.0;         // Reject points with instantaneous speed > 120 km/h
-    private static final double MAX_TELEPORT_DISTANCE_M = 500.0; // Reject jumps > 500m in ≤ 3 seconds
+    private static final double MAX_SPEED_MOTORBIKE_KMH = 90.0;  // Electric motorbike speed cap
+    private static final double MAX_SPEED_CAR_KMH = 120.0;       // Electric car speed cap
+    private static final double MAX_TELEPORT_DISTANCE_M = 500.0; // Reject jumps > 500m in <= 3 seconds
     private static final double MAX_TELEPORT_TIME_S = 3.0;       // Time window for teleportation detection
     private static final double MAX_ACCURACY_M = 50.0;           // Reject points with GPS accuracy > 50m
+    private static final double MIN_MOVEMENT_DISTANCE_M = 5.0;   // Ignore stationary jitter < 5m
 
     private final GeofenceService geofenceService;
 
@@ -35,53 +38,92 @@ public class ActualDistanceCalculator {
 
     /**
      * Calculate the actual distance traveled from a sequence of GPS points.
-     * Applies noise filtering to exclude anomalous data.
+     * Uses each point's {@code vehicleType} (if present) for speed-spike filtering.
      *
      * @param points GPS points ordered chronologically (ascending timestamp)
      * @return total distance in meters
      */
     public int calculateActualDistance(List<TripGpsPoint> points) {
+        return calculateActualDistance(points, null);
+    }
+
+    /**
+     * Calculate the actual distance traveled from a sequence of GPS points with
+     * an explicit vehicle type override for speed-spike filtering.
+     *
+     * @param points GPS points ordered chronologically (ascending timestamp)
+     * @param vehicleType e.g. {@code ELECTRIC_MOTORBIKE}, {@code ELECTRIC_CAR_4SEAT}, {@code ELECTRIC_CAR_7SEAT}
+     * @return total distance in meters
+     */
+    public int calculateActualDistance(List<TripGpsPoint> points, String vehicleType) {
         if (points == null || points.size() < 2) {
             return 0;
         }
 
-        double totalDistance = 0;
+        double totalDistance = 0.0;
         int validSegments = 0;
         int filteredSegments = 0;
+        TripGpsPoint lastValidPoint = null;
 
-        for (int i = 0; i < points.size() - 1; i++) {
-            TripGpsPoint p1 = points.get(i);
-            TripGpsPoint p2 = points.get(i + 1);
+        for (int i = 0; i < points.size(); i++) {
+            TripGpsPoint current = points.get(i);
 
-            // Skip points with low GPS accuracy
-            if (isLowAccuracy(p2)) {
+            if (current == null || current.getLocation() == null || isLowAccuracy(current)) {
                 filteredSegments++;
+                continue;
+            }
+
+            if (lastValidPoint == null) {
+                lastValidPoint = current;
+                continue;
+            }
+
+            double timeDelta = getTimeDeltaSeconds(lastValidPoint, current);
+            if (timeDelta <= 0.0) {
+                filteredSegments++;
+                log.debug("Filtered non-increasing timestamp at index {}: delta={}s",
+                        i, String.format(Locale.US, "%.2f", timeDelta));
                 continue;
             }
 
             double segmentDistance = geofenceService.calculateHaversineDistance(
-                    p1.getLat(), p1.getLng(), p2.getLat(), p2.getLng());
+                    lastValidPoint.getLat(), lastValidPoint.getLng(),
+                    current.getLat(), current.getLng()
+            );
 
-            double timeDelta = getTimeDeltaSeconds(p1, p2);
-
-            // Filter: Speed anomaly (> 120 km/h)
-            if (timeDelta > 0 && isSpeedAnomaly(segmentDistance, timeDelta)) {
+            // Filter: Teleportation (> 500m in <= 3s)
+            if (isTeleportation(segmentDistance, timeDelta)) {
                 filteredSegments++;
-                log.debug("Filtered speed anomaly: segment {}→{}, distance={:.0f}m, time={:.1f}s, speed={:.1f}km/h",
-                        i, i + 1, segmentDistance, timeDelta, (segmentDistance / timeDelta) * 3.6);
+                log.debug("Filtered teleportation: index={}, distance={}m, time={}s",
+                        i, String.format(Locale.US, "%.0f", segmentDistance),
+                        String.format(Locale.US, "%.1f", timeDelta));
                 continue;
             }
 
-            // Filter: Teleportation (> 500m in ≤ 3s)
-            if (isTeleportation(segmentDistance, timeDelta)) {
+            // Filter: Speed anomaly separated by vehicle type
+            String effectiveVehicleType = (vehicleType != null && !vehicleType.isBlank())
+                    ? vehicleType
+                    : current.getVehicleType();
+            double maxSpeedKmh = resolveMaxSpeedKmh(effectiveVehicleType);
+            if (isSpeedAnomaly(segmentDistance, timeDelta, maxSpeedKmh)) {
                 filteredSegments++;
-                log.debug("Filtered teleportation: segment {}→{}, distance={:.0f}m, time={:.1f}s",
-                        i, i + 1, segmentDistance, timeDelta);
+                log.debug("Filtered speed anomaly: index={}, distance={}m, time={}s, speed={}km/h (cap={}km/h)",
+                        i, String.format(Locale.US, "%.0f", segmentDistance),
+                        String.format(Locale.US, "%.1f", timeDelta),
+                        String.format(Locale.US, "%.1f", (segmentDistance / timeDelta) * 3.6),
+                        String.format(Locale.US, "%.0f", maxSpeedKmh));
+                continue;
+            }
+
+            // Filter: Stationary jitter (< 5m) while keeping lastValidPoint anchored
+            if (segmentDistance < MIN_MOVEMENT_DISTANCE_M) {
+                filteredSegments++;
                 continue;
             }
 
             totalDistance += segmentDistance;
             validSegments++;
+            lastValidPoint = current;
         }
 
         int result = (int) Math.round(totalDistance);
@@ -103,8 +145,9 @@ public class ActualDistanceCalculator {
         boolean isValid = ratio >= 0.85 && ratio <= 1.30;
         boolean isFraudSuspect = ratio > 1.30 || ratio < 0.50;
 
-        log.info("Distance ratio validation: actual={}m, estimated={}m, ratio={:.2f}, valid={}, fraudSuspect={}",
-                actualDistanceM, estimatedDistanceM, ratio, isValid, isFraudSuspect);
+        log.info("Distance ratio validation: actual={}m, estimated={}m, ratio={}, valid={}, fraudSuspect={}",
+                actualDistanceM, estimatedDistanceM,
+                String.format(Locale.US, "%.2f", ratio), isValid, isFraudSuspect);
 
         return new DistanceValidation(ratio, isValid, isFraudSuspect);
     }
@@ -116,9 +159,9 @@ public class ActualDistanceCalculator {
     public int getFallbackDistance(int actualDistanceM, int estimatedDistanceM) {
         DistanceValidation validation = validateDistanceRatio(actualDistanceM, estimatedDistanceM);
         if (validation.ratio() < 0.85 && actualDistanceM > 0) {
-            // Actual too short (possibly missing GPS data) → use estimated
-            log.warn("Actual distance too short ({:.0f}% of estimated), using estimated as fallback",
-                    validation.ratio() * 100);
+            // Actual too short (possibly missing GPS data) -> use estimated
+            log.warn("Actual distance too short ({}% of estimated), using estimated as fallback",
+                    String.format(Locale.US, "%.0f", validation.ratio() * 100));
             return estimatedDistanceM;
         }
         return actualDistanceM;
@@ -126,13 +169,20 @@ public class ActualDistanceCalculator {
 
     // --- Private Helper Methods ---
 
+    private double resolveMaxSpeedKmh(String vehicleType) {
+        if ("ELECTRIC_MOTORBIKE".equalsIgnoreCase(vehicleType)) {
+            return MAX_SPEED_MOTORBIKE_KMH;
+        }
+        return MAX_SPEED_CAR_KMH;
+    }
+
     private boolean isLowAccuracy(TripGpsPoint point) {
         return point.getAccuracy() != null && point.getAccuracy() > MAX_ACCURACY_M;
     }
 
-    private boolean isSpeedAnomaly(double distanceMeters, double timeDeltaSeconds) {
+    private boolean isSpeedAnomaly(double distanceMeters, double timeDeltaSeconds, double maxSpeedKmh) {
         double speedKmh = (distanceMeters / timeDeltaSeconds) * 3.6;
-        return speedKmh > MAX_SPEED_KMH;
+        return speedKmh > maxSpeedKmh;
     }
 
     private boolean isTeleportation(double distanceMeters, double timeDeltaSeconds) {

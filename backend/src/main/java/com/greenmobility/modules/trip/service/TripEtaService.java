@@ -1,5 +1,6 @@
 package com.greenmobility.modules.trip.service;
 
+import com.greenmobility.common.util.GeoProjectionUtil;
 import com.greenmobility.common.util.PolylineUtil;
 import com.greenmobility.modules.trip.dto.RoutingResultDto;
 import org.slf4j.Logger;
@@ -112,18 +113,10 @@ public class TripEtaService {
             return true;
         }
 
-        double minDistance = Double.MAX_VALUE;
-        for (PolylineUtil.LatLngPoint pt : points) {
-            double d = geofenceService.calculateHaversineDistance(currentLat, currentLng, pt.lat(), pt.lng());
-            if (d < minDistance) {
-                minDistance = d;
-            }
-            if (minDistance <= rerouteDeviationM) {
-                return false; // Found a point within threshold, not deviated
-            }
-        }
-
-        return minDistance > rerouteDeviationM;
+        GeoProjectionUtil.ProjectionResult proj = GeoProjectionUtil.projectOntoPolyline(
+                currentLat, currentLng, null, points
+        );
+        return proj == null || proj.distanceMeters() > rerouteDeviationM;
     }
 
     private boolean isRouteRefreshIntervalExpired(UUID tripId) {

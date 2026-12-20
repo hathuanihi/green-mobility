@@ -110,6 +110,23 @@ green-mobility:
     no-show-timeout-s: 300
     gps-ping-interval-moving-s: 3
     gps-ping-interval-idle-s: 15
+    pre-filter:
+      enabled: true
+      max-accuracy-m: 50.0
+      max-teleport-distance-m: 500.0
+      max-teleport-window-s: 3.0
+    kalman:
+      enabled: true
+      process-noise-q: 3.0
+      default-accuracy-m: 15.0
+      min-accuracy-m: 1.0
+      stationary-speed-kmh: 1.5
+      stationary-drift-m: 5.0
+      max-time-gap-s: 60.0
+      state-ttl-hours: 2
+    map-matching:
+      enabled: true
+      max-snap-distance-m: 35.0
   map:
     goong:
       api-key: ${GOONG_API_KEY:}

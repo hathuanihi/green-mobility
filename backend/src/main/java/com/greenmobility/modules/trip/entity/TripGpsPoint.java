@@ -45,6 +45,15 @@ public class TripGpsPoint {
     @Field("location")
     private GeoJsonPoint location;
 
+    /**
+     * Optional raw (unfiltered) coordinates retained for audit & before/after comparison.
+     */
+    @Field("rawLat")
+    private Double rawLat;
+
+    @Field("rawLng")
+    private Double rawLng;
+
     @Field("speedKmh")
     private Double speedKmh;
 
@@ -72,11 +81,21 @@ public class TripGpsPoint {
                         double lng, double lat, Double speedKmh, Double bearing,
                         Double altitude, Double accuracy, Integer batteryPercent,
                         Boolean isMockLocation, Instant timestamp) {
+        this(tripId, driverId, vehicleType, phase, lng, lat, null, null,
+                speedKmh, bearing, altitude, accuracy, batteryPercent, isMockLocation, timestamp);
+    }
+
+    public TripGpsPoint(String tripId, String driverId, String vehicleType, String phase,
+                        double lng, double lat, Double rawLat, Double rawLng,
+                        Double speedKmh, Double bearing, Double altitude, Double accuracy,
+                        Integer batteryPercent, Boolean isMockLocation, Instant timestamp) {
         this.tripId = tripId;
         this.driverId = driverId;
         this.vehicleType = vehicleType;
         this.phase = phase;
         this.location = new GeoJsonPoint(lng, lat);
+        this.rawLat = rawLat;
+        this.rawLng = rawLng;
         this.speedKmh = speedKmh;
         this.bearing = bearing;
         this.altitude = altitude;
@@ -113,6 +132,12 @@ public class TripGpsPoint {
 
     public GeoJsonPoint getLocation() { return location; }
     public void setLocation(GeoJsonPoint location) { this.location = location; }
+
+    public Double getRawLat() { return rawLat; }
+    public void setRawLat(Double rawLat) { this.rawLat = rawLat; }
+
+    public Double getRawLng() { return rawLng; }
+    public void setRawLng(Double rawLng) { this.rawLng = rawLng; }
 
     public Double getSpeedKmh() { return speedKmh; }
     public void setSpeedKmh(Double speedKmh) { this.speedKmh = speedKmh; }

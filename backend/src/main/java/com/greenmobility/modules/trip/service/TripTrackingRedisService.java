@@ -179,6 +179,7 @@ public class TripTrackingRedisService {
     public void deleteTracking(UUID tripId, UUID driverId) {
         redisTemplate.delete(TRACKING_KEY_PREFIX + tripId);
         redisTemplate.delete(ROUTE_KEY_PREFIX + tripId);
+        redisTemplate.delete(GpsKalmanFilterService.KALMAN_KEY_PREFIX + tripId);
         if (driverId != null) {
             redisTemplate.delete(DRIVER_LOCATION_KEY_PREFIX + driverId);
         }

@@ -69,9 +69,22 @@ public class GpsTelemetryService {
                                      Double speedKmh, Double bearing, Double altitude,
                                      Double accuracy, Integer batteryPercent,
                                      Boolean isMockLocation, Instant timestamp) {
+        return saveGpsPoint(tripId, driverId, vehicleType, phase, lat, lng, null, null,
+                speedKmh, bearing, altitude, accuracy, batteryPercent, isMockLocation, timestamp);
+    }
+
+    /**
+     * Save a single filtered GPS point to MongoDB along with optional raw coordinates for audit.
+     */
+    public TripGpsPoint saveGpsPoint(String tripId, String driverId, String vehicleType,
+                                     String phase, double lat, double lng,
+                                     Double rawLat, Double rawLng,
+                                     Double speedKmh, Double bearing, Double altitude,
+                                     Double accuracy, Integer batteryPercent,
+                                     Boolean isMockLocation, Instant timestamp) {
         TripGpsPoint point = new TripGpsPoint(
                 tripId, driverId, vehicleType, phase,
-                lng, lat, speedKmh, bearing, altitude, accuracy,
+                lng, lat, rawLat, rawLng, speedKmh, bearing, altitude, accuracy,
                 batteryPercent, isMockLocation,
                 timestamp != null ? timestamp : Instant.now()
         );
