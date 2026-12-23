@@ -3,7 +3,7 @@
 > **Dự án**: Nền tảng gọi xe điện tích hợp hệ thống đo lường, báo cáo và khuyến khích giảm phát thải carbon (Green Mobility)  
 > **Giai đoạn**: **Sprint 7 — Dashboard Báo cáo ESG, Gamification (Bảng xếp hạng, Huy hiệu, Chuỗi Xanh) & Tối ưu Định vị / Chống Gian lận**  
 > **Trạng thái tổng thể**: **HOÀN THÀNH 100% CÁC HẠNG MỤC SPRINT 7**  
-> **Thời gian thực hiện theo Đề cương KLTN**: 07/12/2026 – 13/12/2026  
+> **Thời gian thực hiện theo Đề cương KLTN**: 07/12/2026 – 23/12/2026  
 > **Sinh viên thực hiện**:  
 > - **Phạm Hà Anh Thư** — MSSV: 23521544  
 > - **Nguyễn Minh Thiện** — MSSV: 23521484  
