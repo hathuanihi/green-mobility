@@ -20,11 +20,13 @@ import {
   BarChart3,
   Gift,
   BookOpenCheck,
+  Trophy,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 
 const navItems = [
   { href: "/", label: "Tổng quan Hệ thống", icon: Activity },
+  { href: "/reports", label: "Báo cáo ESG & Xếp hạng", icon: Trophy },
   { href: "/drivers", label: "Tài xế & KYC", icon: Users },
   { href: "/vehicles", label: "Phương tiện Xe điện", icon: Car },
   { href: "/trips", label: "Chuyến đi & Replay", icon: TrendingUp },

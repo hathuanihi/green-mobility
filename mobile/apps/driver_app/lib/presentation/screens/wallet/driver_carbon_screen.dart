@@ -2,11 +2,19 @@ import 'package:core_model/core_model.dart';
 import 'package:core_network/core_network.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
+import '../reports/driver_green_hub_screen.dart';
 
 class DriverCarbonScreen extends StatefulWidget {
   final IncentiveApi incentiveApi;
+  final GamificationApi? gamificationApi;
+  final ReportApi? reportApi;
 
-  const DriverCarbonScreen({super.key, required this.incentiveApi});
+  const DriverCarbonScreen({
+    super.key,
+    required this.incentiveApi,
+    this.gamificationApi,
+    this.reportApi,
+  });
 
   @override
   State<DriverCarbonScreen> createState() => _DriverCarbonScreenState();
@@ -195,6 +203,47 @@ class _DriverCarbonScreenState extends State<DriverCarbonScreen> {
                           ),
                         ),
                       ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  InkWell(
+                    onTap: () {
+                      final apiClient = widget.incentiveApi.apiClient;
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => DriverGreenHubScreen(
+                            gamificationApi: widget.gamificationApi ?? GamificationApi(apiClient: apiClient),
+                            reportApi: widget.reportApi ?? ReportApi(apiClient: apiClient),
+                          ),
+                        ),
+                      );
+                    },
+                    borderRadius: BorderRadius.circular(16),
+                    child: Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: GreenColors.surfaceDark,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: GreenColors.electricCyan.withValues(alpha: 0.45)),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.emoji_events_rounded, color: GreenColors.accentGold, size: 26),
+                          SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('Báo cáo ESG & Top Tài xế Xanh',
+                                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14)),
+                                Text('Xem biểu đồ CO2, thứ hạng tài xế & huy hiệu thành tựu',
+                                    style: TextStyle(color: GreenColors.textSecondary, fontSize: 11)),
+                              ],
+                            ),
+                          ),
+                          Icon(Icons.chevron_right_rounded, color: GreenColors.electricCyan),
+                        ],
+                      ),
                     ),
                   ),
                   const SizedBox(height: 18),

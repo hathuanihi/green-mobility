@@ -8,6 +8,8 @@ import 'data/repositories/trip_repository.dart';
 import 'presentation/screens/auth/customer_login_screen.dart';
 import 'presentation/screens/booking/ride_booking_screen.dart';
 import 'presentation/screens/booking/searching_radar_screen.dart';
+import 'presentation/screens/gamification/green_leaderboard_screen.dart';
+import 'presentation/screens/reports/personal_report_screen.dart';
 import 'presentation/screens/trip/customer_active_trip_screen.dart';
 import 'presentation/screens/wallet/eco_store_screen.dart';
 import 'presentation/screens/wallet/wallet_screen.dart';
@@ -84,9 +86,12 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen>
   int _tabIndex = 0;
   int _walletRefreshTick = 0;
   int _ecoStoreRefreshTick = 0;
+  int _leaderboardRefreshTick = 0;
   late final WalletApi _walletApi;
   late final IncentiveApi _incentiveApi;
   late final CarbonApi _carbonApi;
+  late final GamificationApi _gamificationApi;
+  late final ReportApi _reportApi;
 
   UserCarbonSummaryModel? _carbonSummary;
   IncentiveSummaryModel? _incentiveSummary;
@@ -103,6 +108,8 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen>
     _walletApi = WalletApi(apiClient: apiClient);
     _incentiveApi = IncentiveApi(apiClient: apiClient);
     _carbonApi = CarbonApi(apiClient: apiClient);
+    _gamificationApi = GamificationApi(apiClient: apiClient);
+    _reportApi = ReportApi(apiClient: apiClient);
     _loadDashboard();
   }
 
@@ -248,6 +255,11 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen>
         incentiveApi: _incentiveApi,
         refreshTick: _ecoStoreRefreshTick,
       ),
+      GreenLeaderboardScreen(
+        gamificationApi: _gamificationApi,
+        roleFilter: 'CUSTOMER',
+        refreshTick: _leaderboardRefreshTick,
+      ),
       _buildAccountTab(),
     ];
 
@@ -261,8 +273,9 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen>
             _tabIndex = i;
             if (i == 1) _walletRefreshTick++;
             if (i == 2) _ecoStoreRefreshTick++;
+            if (i == 3) _leaderboardRefreshTick++;
           });
-          if (i == 0 || i == 3) {
+          if (i == 0 || i == 4) {
             _loadDashboard();
           }
         },
@@ -274,6 +287,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen>
           BottomNavigationBarItem(icon: Icon(Icons.electric_scooter_rounded), label: 'Đặt xe'),
           BottomNavigationBarItem(icon: Icon(Icons.account_balance_wallet_rounded), label: 'Ví & Carbon'),
           BottomNavigationBarItem(icon: Icon(Icons.card_giftcard_rounded), label: 'Eco-Store'),
+          BottomNavigationBarItem(icon: Icon(Icons.emoji_events_rounded), label: 'Xếp hạng'),
           BottomNavigationBarItem(icon: Icon(Icons.person_rounded), label: 'Tài khoản'),
         ],
       ),
@@ -372,6 +386,48 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen>
                 const SizedBox(width: 12),
                 _statCard('VOUCHER KHẢ DỤNG', '${_incentiveSummary?.availableVouchersCount ?? 0} mã', Colors.white),
               ],
+            ),
+            const SizedBox(height: 16),
+            InkWell(
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => PersonalReportScreen(reportApi: _reportApi),
+                  ),
+                );
+              },
+              borderRadius: BorderRadius.circular(16),
+              child: Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: GreenColors.surfaceDark,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: GreenColors.electricCyan.withValues(alpha: 0.45)),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.bar_chart_rounded, color: GreenColors.electricCyan, size: 28),
+                    SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Báo cáo Tác động Xanh ESG',
+                            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                          ),
+                          SizedBox(height: 2),
+                          Text(
+                            'Xem biểu đồ CO2 giảm theo Tuần / Tháng / Năm & quy đổi cây xanh',
+                            style: TextStyle(color: GreenColors.textSecondary, fontSize: 11),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(Icons.chevron_right_rounded, color: GreenColors.electricCyan),
+                  ],
+                ),
+              ),
             ),
           ],
         ),

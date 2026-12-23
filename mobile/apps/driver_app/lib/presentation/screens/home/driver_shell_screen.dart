@@ -25,11 +25,17 @@ class _DriverShellScreenState extends State<DriverShellScreen> {
     final earningsApi = EarningsApi(apiClient: apiClient);
     final walletApi = WalletApi(apiClient: apiClient);
     final incentiveApi = IncentiveApi(apiClient: apiClient);
+    final gamificationApi = GamificationApi(apiClient: apiClient);
+    final reportApi = ReportApi(apiClient: apiClient);
 
     final pages = [
       const DriverHomeScreen(),
       EarningsScreen(earningsApi: earningsApi, walletApi: walletApi),
-      DriverCarbonScreen(incentiveApi: incentiveApi),
+      DriverCarbonScreen(
+        incentiveApi: incentiveApi,
+        gamificationApi: gamificationApi,
+        reportApi: reportApi,
+      ),
       _buildAccountTab(context),
     ];
 

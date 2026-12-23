@@ -18,8 +18,11 @@ backend/mvnw.cmd
 *.class
 *.jar
 *.war
+hs_err_pid*.log
+replay_pid*.log
 
 # Node.js & Next.js (Admin Portal)
+*.tsbuildinfo
 node_modules/
 frontend-admin/node_modules/
 frontend-admin/.next/
