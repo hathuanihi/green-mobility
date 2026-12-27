@@ -702,7 +702,7 @@ export default function LiveTrackingPage() {
             <Leaf className="w-3.5 h-3.5" />
             <span>Heatmap CO₂</span>
           </button>
-          <CarbonHeatmapLayer map={mapInstanceRef.current} enabled={showHeatmap} period="MONTHLY" />
+          <CarbonHeatmapLayer map={mapInstanceRef.current} enabled={showHeatmap} period="ALL_TIME" />
 
           <button
             onClick={() => loadData(false)}

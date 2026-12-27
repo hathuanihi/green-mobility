@@ -47,7 +47,9 @@ export default function ReplayTelemetryChart({
             <Tooltip
               contentStyle={{ backgroundColor: "#0f172a", border: "1px solid #334155", fontSize: 11 }}
             />
-            {currentLabel && <ReferenceLine x={currentLabel} stroke="#f59e0b" strokeWidth={2} />}
+            {currentLabel && (
+              <ReferenceLine yAxisId="left" x={currentLabel} stroke="#f59e0b" strokeWidth={2} />
+            )}
             <Area
               yAxisId="left"
               type="monotone"

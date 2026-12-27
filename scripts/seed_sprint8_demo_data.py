@@ -58,10 +58,11 @@ def seed_postgres(conn):
 
     if trips:
         trip_id, cust_id, driver_id = trips[0]
-        # 2. Sample disputes
+        trip_id_2, cust_id_2, _ = trips[1] if len(trips) > 1 else trips[0]
+        # 2. Sample disputes (respect uq_active_dispute_trip_reporter: max 1 active dispute per trip+reporter)
         disputes = [
             ("DSP-S8-0001", trip_id, cust_id, "CUSTOMER", "OVERCHARGE", "Cước chuyến đi cao hơn dự toán ban đầu do GPS nhảy nhẹ.", "OPEN", "HIGH", None),
-            ("DSP-S8-0002", trip_id, cust_id, "CUSTOMER", "CARBON_MISMATCH", "Cần đối soát lại lượng CO2 giảm trên hóa đơn tác động xanh.", "INVESTIGATING", "MEDIUM", admin_id),
+            ("DSP-S8-0002", trip_id_2, cust_id_2, "CUSTOMER", "CARBON_MISMATCH", "Cần đối soát lại lượng CO2 giảm trên hóa đơn tác động xanh.", "INVESTIGATING" if trip_id_2 != trip_id else "RESOLVED_NO_ACTION", "MEDIUM", admin_id),
         ]
         for code, tid, rid, rrole, cat, desc, status, prio, aid in disputes:
             cur.execute(
@@ -101,7 +102,12 @@ def seed_postgres(conn):
             ),
         )
 
-        # 4. Sample live trip share link
+        # 4. Sample live trip share link (prefer active trip so public /track view is live)
+        cur.execute(
+            "SELECT id, customer_id FROM trips WHERE status IN ('IN_TRIP','DRIVER_ARRIVING','ARRIVED','MATCHED') ORDER BY updated_at DESC NULLS LAST LIMIT 1"
+        )
+        active_trip = cur.fetchone()
+        share_trip_id, share_cust_id = (active_trip[0], active_trip[1]) if active_trip else (trip_id, cust_id)
         token = "demo-s8-" + secrets.token_urlsafe(18)
         cur.execute(
             """
@@ -109,7 +115,7 @@ def seed_postgres(conn):
             VALUES (%s,%s,%s,%s)
             ON CONFLICT (share_token) DO NOTHING
             """,
-            (trip_id, cust_id, token, now + timedelta(hours=24)),
+            (share_trip_id, share_cust_id, token, now + timedelta(hours=24)),
         )
         print(f"Sample share link: /track/{token}")
 

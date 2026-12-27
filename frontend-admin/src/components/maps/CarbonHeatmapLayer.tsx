@@ -7,7 +7,7 @@ import { fetchCarbonHeatmap } from "@/lib/replayService";
 export default function CarbonHeatmapLayer({
   map,
   enabled,
-  period = "MONTHLY",
+  period = "ALL_TIME",
 }: {
   map: maplibregl.Map | null;
   enabled: boolean;
