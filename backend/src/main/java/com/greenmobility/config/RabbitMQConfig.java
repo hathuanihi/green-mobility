@@ -61,6 +61,11 @@ public class RabbitMQConfig {
     public static final String ROUTING_KEY_INCENTIVE_CREDITED = "incentive.event.credited";
     public static final String ROUTING_KEY_INCENTIVE_REDEEMED = "incentive.event.redeemed";
 
+    // Sprint 8: ML Fraud Detection Consumer Queue & DLQ
+    public static final String QUEUE_TRIP_COMPLETED_FRAUD = "q.trip.completed.fraud";
+    public static final String QUEUE_TRIP_COMPLETED_FRAUD_DLQ = "q.trip.completed.fraud.dlq";
+    public static final String ROUTING_KEY_TRIP_COMPLETED_FRAUD_DLQ = "dlq.trip.completed.fraud";
+
     @Bean
     public TopicExchange greenMobilityExchange() {
         return new TopicExchange(EXCHANGE_NAME, true, false);
@@ -266,6 +271,30 @@ public class RabbitMQConfig {
     @Bean
     public Binding incentiveRedeemedBinding(Queue incentiveEventsQueue, TopicExchange greenMobilityExchange) {
         return BindingBuilder.bind(incentiveEventsQueue).to(greenMobilityExchange).with(ROUTING_KEY_INCENTIVE_REDEEMED);
+    }
+
+    // Sprint 8: Trip completed -> ML Fraud Detection queue + DLQ
+    @Bean
+    public Queue tripCompletedFraudDlq() {
+        return QueueBuilder.durable(QUEUE_TRIP_COMPLETED_FRAUD_DLQ).build();
+    }
+
+    @Bean
+    public Binding tripCompletedFraudDlqBinding(Queue tripCompletedFraudDlq, DirectExchange deadLetterExchange) {
+        return BindingBuilder.bind(tripCompletedFraudDlq).to(deadLetterExchange).with(ROUTING_KEY_TRIP_COMPLETED_FRAUD_DLQ);
+    }
+
+    @Bean
+    public Queue tripCompletedFraudQueue() {
+        return QueueBuilder.durable(QUEUE_TRIP_COMPLETED_FRAUD)
+                .withArgument("x-dead-letter-exchange", DLX_EXCHANGE_NAME)
+                .withArgument("x-dead-letter-routing-key", ROUTING_KEY_TRIP_COMPLETED_FRAUD_DLQ)
+                .build();
+    }
+
+    @Bean
+    public Binding tripCompletedFraudBinding(Queue tripCompletedFraudQueue, TopicExchange greenMobilityExchange) {
+        return BindingBuilder.bind(tripCompletedFraudQueue).to(greenMobilityExchange).with(ROUTING_KEY_TRIP_COMPLETED);
     }
 
     @Bean

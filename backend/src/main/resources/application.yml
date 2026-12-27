@@ -133,6 +133,52 @@ green-mobility:
       maptiles-key: ${GOONG_MAPTILES_KEY:}
       base-url: ${GOONG_BASE_URL:https://rsapi.goong.io}
       tiles-url: ${GOONG_TILES_URL:https://tiles.goong.io}
+  ai:
+    gemini:
+      api-key: ${GEMINI_API_KEY:}
+      models: ${GEMINI_MODELS:gemini-2.5-flash,gemini-2.5-flash-lite,gemini-2.0-flash}
+      timeout-ms: ${GEMINI_TIMEOUT_MS:15000}
+      max-tool-rounds: ${GEMINI_MAX_TOOL_ROUNDS:4}
+    fraud-ml-url: ${FRAUD_ML_URL:}
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    auth-max-per-minute: ${RATE_LIMIT_AUTH_PER_MIN:20}
+    share-max-per-minute: ${RATE_LIMIT_SHARE_PER_MIN:60}
+    copilot-max-per-minute: ${RATE_LIMIT_COPILOT_PER_MIN:30}
+    window-seconds: ${RATE_LIMIT_WINDOW_SECONDS:60}
+
+# Observability (Actuator & Prometheus Micrometer - Sprint 8)
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: when-authorized
+  metrics:
+    tags:
+      application: green-mobility-backend
+
+# Resilience4j Circuit Breakers & Retries (Sprint 8)
+resilience4j:
+  circuitbreaker:
+    instances:
+      geminiCopilot:
+        slidingWindowSize: 10
+        failureRateThreshold: 50
+        waitDurationInOpenState: 30s
+        permittedNumberOfCallsInHalfOpenState: 2
+      fraudMlSidecar:
+        slidingWindowSize: 10
+        failureRateThreshold: 50
+        waitDurationInOpenState: 30s
+        permittedNumberOfCallsInHalfOpenState: 2
+  retry:
+    instances:
+      geminiCopilot:
+        maxAttempts: 2
+        waitDuration: 500ms
 
 # Payment & Green Wallet Properties (Sprint 5)
 payment:
