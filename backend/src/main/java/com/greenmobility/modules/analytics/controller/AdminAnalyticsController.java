@@ -84,6 +84,14 @@ public class AdminAnalyticsController {
                 gamificationService.getAdminBadgeStats()));
     }
 
+    @Operation(summary = "Bản đồ nhiệt mật độ giảm phát thải CO2 TP.HCM (PostGIS GeoJSON)")
+    @GetMapping("/heatmap")
+    public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> getCarbonHeatmap(
+            @RequestParam(defaultValue = "MONTHLY") String period) {
+        return ResponseEntity.ok(ApiResponse.ok("Lấy dữ liệu bản đồ nhiệt Carbon thành công",
+                analyticsService.getCarbonHeatmapGeoJson(period)));
+    }
+
     @Operation(summary = "Xuất báo cáo kiểm kê khí nhà kính ESG Scope 3 dạng CSV")
     @GetMapping(value = "/esg-export", produces = "text/csv; charset=UTF-8")
     public ResponseEntity<byte[]> exportEsgCsv(
