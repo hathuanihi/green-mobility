@@ -32,6 +32,19 @@ public class FraudAlert {
     @Column(name = "details", nullable = false, columnDefinition = "jsonb")
     private String details;
 
+    @Column(name = "detection_source", nullable = false, length = 30)
+    private String detectionSource = "RULE_ENGINE";
+
+    @Column(name = "ml_anomaly_score", precision = 6, scale = 4)
+    private BigDecimal mlAnomalyScore;
+
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "feature_contributions", columnDefinition = "jsonb")
+    private String featureContributions;
+
+    @Column(name = "model_version", length = 40)
+    private String modelVersion;
+
     @Column(name = "resolution_status", length = 30)
     private String resolutionStatus = "PENDING";
 
@@ -78,6 +91,18 @@ public class FraudAlert {
 
     public String getDetails() { return details; }
     public void setDetails(String details) { this.details = details; }
+
+    public String getDetectionSource() { return detectionSource; }
+    public void setDetectionSource(String detectionSource) { this.detectionSource = detectionSource; }
+
+    public BigDecimal getMlAnomalyScore() { return mlAnomalyScore; }
+    public void setMlAnomalyScore(BigDecimal mlAnomalyScore) { this.mlAnomalyScore = mlAnomalyScore; }
+
+    public String getFeatureContributions() { return featureContributions; }
+    public void setFeatureContributions(String featureContributions) { this.featureContributions = featureContributions; }
+
+    public String getModelVersion() { return modelVersion; }
+    public void setModelVersion(String modelVersion) { this.modelVersion = modelVersion; }
 
     public String getResolutionStatus() { return resolutionStatus; }
     public void setResolutionStatus(String resolutionStatus) { this.resolutionStatus = resolutionStatus; }

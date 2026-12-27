@@ -59,4 +59,23 @@ public class FraudModuleApiImpl implements FraudModuleApi {
                 isMockLocation, inActiveTrip
         );
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<FraudAlertSummaryDto> getAlertsForTrip(UUID tripId) {
+        if (tripId == null) return List.of();
+        return fraudAlertRepository.findByTripIdOrderByCreatedAtAsc(tripId).stream()
+                .map(a -> new FraudAlertSummaryDto(
+                        a.getId(),
+                        a.getAlertType(),
+                        a.getRiskScore(),
+                        a.getDetectionSource() != null ? a.getDetectionSource() : "RULE_ENGINE",
+                        a.getMlAnomalyScore(),
+                        a.getResolutionStatus(),
+                        a.getDetails(),
+                        a.getFeatureContributions(),
+                        a.getCreatedAt()
+                ))
+                .toList();
+    }
 }

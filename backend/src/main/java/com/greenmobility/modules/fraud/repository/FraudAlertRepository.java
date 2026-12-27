@@ -14,4 +14,6 @@ public interface FraudAlertRepository extends JpaRepository<FraudAlert, UUID> {
     List<FraudAlert> findByResolutionStatusOrderByCreatedAtDesc(String resolutionStatus);
     long countByResolutionStatus(String resolutionStatus);
     boolean existsByTripIdAndResolutionStatusIn(UUID tripId, Collection<String> statuses);
+    List<FraudAlert> findByTripIdOrderByCreatedAtAsc(UUID tripId);
+    boolean existsByTripIdAndAlertTypeAndDetectionSource(UUID tripId, String alertType, String detectionSource);
 }
