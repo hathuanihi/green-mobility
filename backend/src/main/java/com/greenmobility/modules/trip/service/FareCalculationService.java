@@ -27,13 +27,60 @@ public class FareCalculationService {
     private static final double BASE_DISTANCE_KM = 2.0;
     public static final java.time.ZoneId VN_ZONE = java.time.ZoneId.of("Asia/Ho_Chi_Minh");
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.greenmobility.modules.pricing.api.PricingModuleApi pricingModuleApi;
+
     public BigDecimal calculateFare(VehicleType vehicleType, double distanceKm) {
         return calculateFare(vehicleType, distanceKm, false);
     }
 
     public BigDecimal calculateFare(VehicleType vehicleType, double distanceKm, java.time.Instant bookingTime) {
+        if (pricingModuleApi != null && vehicleType != null) {
+            try {
+                var cfgOpt = pricingModuleApi.getActiveFareConfig(vehicleType);
+                if (cfgOpt.isPresent()) {
+                    return calculateWithConfig(cfgOpt.get(), distanceKm, bookingTime);
+                }
+            } catch (Exception ignored) {
+                // Fallback to safe built-in defaults so trip estimation never breaks
+            }
+        }
         boolean isNight = isNightTime(bookingTime);
         return calculateFare(vehicleType, distanceKm, isNight);
+    }
+
+    private BigDecimal calculateWithConfig(com.greenmobility.modules.pricing.api.PricingModuleApi.ActiveFareConfig cfg,
+                                           double distanceKm, java.time.Instant bookingTime) {
+        BigDecimal rawFare = cfg.baseFareVnd();
+        if (distanceKm > cfg.baseDistanceKm()) {
+            double extraKm = distanceKm - cfg.baseDistanceKm();
+            rawFare = rawFare.add(cfg.ratePerKmVnd().multiply(BigDecimal.valueOf(extraKm)));
+        }
+
+        int hour = (bookingTime != null ? bookingTime : java.time.Instant.now()).atZone(VN_ZONE).getHour();
+
+        // Peak-hour multiplier (GMT+7)
+        if (cfg.peakMultiplier() != null && cfg.peakMultiplier().compareTo(BigDecimal.ONE) > 0
+                && cfg.peakWindows() != null) {
+            boolean inPeak = cfg.peakWindows().stream()
+                    .anyMatch(w -> hour >= w.startHour() && hour < w.endHour());
+            if (inPeak) {
+                rawFare = rawFare.multiply(cfg.peakMultiplier());
+            }
+        }
+
+        // Night surcharge (GMT+7)
+        boolean isNight = cfg.nightStartHour() > cfg.nightEndHour()
+                ? (hour >= cfg.nightStartHour() || hour < cfg.nightEndHour())
+                : (hour >= cfg.nightStartHour() && hour < cfg.nightEndHour());
+        if (isNight && cfg.nightSurchargeVnd() != null) {
+            rawFare = rawFare.add(cfg.nightSurchargeVnd());
+        }
+
+        if (cfg.minFareVnd() != null && rawFare.compareTo(cfg.minFareVnd()) < 0) {
+            rawFare = cfg.minFareVnd();
+        }
+        return roundUpToThousand(rawFare);
     }
 
     public BigDecimal calculateFare(VehicleType vehicleType, double distanceKm, boolean isNight) {

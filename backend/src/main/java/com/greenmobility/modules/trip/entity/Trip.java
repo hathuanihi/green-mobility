@@ -98,6 +98,12 @@ public class Trip {
     @Column(name = "voucher_code", length = 32)
     private String voucherCode;
 
+    @Column(name = "promo_campaign_id")
+    private UUID promoCampaignId;
+
+    @Column(name = "promo_code", length = 40)
+    private String promoCode;
+
     @Column(name = "requested_at")
     private Instant requestedAt = Instant.now();
 
@@ -331,6 +337,22 @@ public class Trip {
 
     public void setLoyaltyPointsEarned(Integer loyaltyPointsEarned) {
         this.loyaltyPointsEarned = loyaltyPointsEarned;
+    }
+
+    public UUID getPromoCampaignId() {
+        return promoCampaignId;
+    }
+
+    public void setPromoCampaignId(UUID promoCampaignId) {
+        this.promoCampaignId = promoCampaignId;
+    }
+
+    public String getPromoCode() {
+        return promoCode;
+    }
+
+    public void setPromoCode(String promoCode) {
+        this.promoCode = promoCode;
     }
 
     public Instant getRequestedAt() {

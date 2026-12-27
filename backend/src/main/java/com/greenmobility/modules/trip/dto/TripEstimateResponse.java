@@ -16,6 +16,7 @@ public class TripEstimateResponse {
     private BigDecimal finalAmountVnd;
     private String voucherCode;
     private String voucherTitle;
+    private String promoCode;
     private CarbonEstimateDto carbonEstimate;
     private String routePolyline;
 
@@ -128,5 +129,13 @@ public class TripEstimateResponse {
 
     public void setVoucherTitle(String voucherTitle) {
         this.voucherTitle = voucherTitle;
+    }
+
+    public String getPromoCode() {
+        return promoCode;
+    }
+
+    public void setPromoCode(String promoCode) {
+        this.promoCode = promoCode;
     }
 }

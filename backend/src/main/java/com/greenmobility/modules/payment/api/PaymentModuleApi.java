@@ -14,5 +14,7 @@ public interface PaymentModuleApi {
     long getCashDebtVnd(UUID driverUserId);
 
     long getCashDebtLimitVnd();
+
+    UUID refundTripForDispute(UUID adminId, String adminEmail, UUID tripId, long amountVnd, String reason, String ipAddress);
 }
 
