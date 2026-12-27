@@ -43,6 +43,15 @@ export default function FraudMonitorPage() {
   const [selectedAlert, setSelectedAlert] = useState<FraudAlert | null>(null);
   const [enforceReason, setEnforceReason] = useState<string>("");
   const [isUpdating, setIsUpdating] = useState(false);
+  const [mlStatus, setMlStatus] = useState<{
+    activeModelVersion: string;
+    algorithm: string;
+    numTrees: number;
+    subsampleSize: number;
+    trainingSampleCount: number;
+    contaminationThreshold: number;
+  } | null>(null);
+  const [isRetraining, setIsRetraining] = useState(false);
 
   const openAlertModal = (alert: FraudAlert) => {
     setSelectedAlert(alert);
@@ -68,6 +77,12 @@ export default function FraudMonitorPage() {
       if (statsRes.data.success && statsRes.data.data) {
         setStats(statsRes.data.data);
       }
+      try {
+        const mlRes = await apiClient.get<ApiResponse<any>>("/admin/fraud/ml/status");
+        if (mlRes.data.success && mlRes.data.data) setMlStatus(mlRes.data.data);
+      } catch {
+        // ML status optional
+      }
     } catch (err) {
       console.error("Lỗi khi tải cảnh báo gian lận:", err);
     } finally {
@@ -78,6 +93,21 @@ export default function FraudMonitorPage() {
   useEffect(() => {
     fetchData();
   }, []);
+
+  const handleRetrainMl = async () => {
+    try {
+      setIsRetraining(true);
+      const res = await apiClient.post<ApiResponse<any>>("/admin/fraud/ml/retrain");
+      if (res.data.success && res.data.data) {
+        setMlStatus(res.data.data);
+        showToast("Đã huấn luyện lại mô hình Isolation Forest thành công!", "success");
+      }
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || "Không thể huấn luyện lại mô hình ML", "error");
+    } finally {
+      setIsRetraining(false);
+    }
+  };
 
   const handleResolveAlert = async (id: string, status: "RESOLVED" | "DISMISSED") => {
     try {
@@ -231,6 +261,33 @@ export default function FraudMonitorPage() {
           Làm mới dữ liệu
         </button>
       </div>
+
+      {/* Isolation Forest ML Engine Card */}
+      {mlStatus && (
+        <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-2xl bg-slate-900/60 border border-cyan-500/20">
+          <div className="space-y-1 text-xs">
+            <div className="flex items-center gap-2">
+              <span className="px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-mono text-[10px]">
+                {mlStatus.algorithm}
+              </span>
+              <span className="font-bold text-white">{mlStatus.activeModelVersion}</span>
+            </div>
+            <p className="text-slate-400 font-mono">
+              T={mlStatus.numTrees} cây • ψ={mlStatus.subsampleSize} • Mẫu huấn luyện: {mlStatus.trainingSampleCount} • Ngưỡng bất thường: {mlStatus.contaminationThreshold}
+            </p>
+          </div>
+          {!isReadOnly && (
+            <button
+              onClick={handleRetrainMl}
+              disabled={isRetraining}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 text-xs font-semibold disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isRetraining ? "animate-spin" : ""}`} />
+              {isRetraining ? "Đang huấn luyện…" : "Huấn luyện lại ML"}
+            </button>
+          )}
+        </div>
+      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
@@ -576,12 +633,45 @@ export default function FraudMonitorPage() {
 
               {/* Evidence JSONB */}
               <div className="bg-slate-800/40 p-4 rounded-xl border border-slate-800">
-                <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                  Bằng chứng vi phạm thuật toán (JSONB)
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                    Bằng chứng vi phạm thuật toán (JSONB)
+                  </span>
+                  <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                    {selectedAlert.detectionSource || "RULE_ENGINE"}
+                    {selectedAlert.mlAnomalyScore != null ? ` • score=${selectedAlert.mlAnomalyScore}` : ""}
+                  </span>
+                </div>
                 <div className="mt-2 text-slate-200 leading-relaxed bg-slate-950 p-3 rounded-lg font-mono text-xs border border-slate-800 break-all">
                   {selectedAlert.details}
                 </div>
+                {selectedAlert.featureContributions && (() => {
+                  try {
+                    const parsed = JSON.parse(selectedAlert.featureContributions) as Record<string, number>;
+                    const entries = Object.entries(parsed).sort((a, b) => b[1] - a[1]);
+                    if (entries.length === 0) return null;
+                    return (
+                      <div className="mt-3 pt-3 border-t border-slate-700/60 space-y-1.5">
+                        <p className="text-[11px] font-semibold text-cyan-300">
+                          Giải thích XAI — Mức đóng góp đặc trưng Isolation Forest
+                        </p>
+                        {entries.map(([k, v]) => (
+                          <div key={k} className="space-y-0.5">
+                            <div className="flex justify-between text-[10px] font-mono text-slate-300">
+                              <span>{k}</span>
+                              <span>{Number(v).toFixed(1)}%</span>
+                            </div>
+                            <div className="h-1.5 rounded-full bg-slate-900 overflow-hidden">
+                              <div className="h-full bg-cyan-400" style={{ width: `${Math.min(100, Number(v))}%` }} />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  } catch {
+                    return null;
+                  }
+                })()}
               </div>
 
               {/* Enforcement Controls */}

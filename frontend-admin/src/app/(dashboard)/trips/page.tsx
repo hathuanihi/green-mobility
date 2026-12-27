@@ -45,11 +45,8 @@ export default function TripsMonitoringPage() {
         setTrips(response.data.data);
       }
     } catch (err) {
-      console.warn("Lỗi gọi API /admin/trips, nạp dữ liệu demo trực quan:", err);
-      // Fallback demo data if backend has no active trips yet
-      if (trips.length === 0) {
-        setTrips(generateMockTrips());
-      }
+      console.warn("Lỗi gọi API /admin/trips:", err);
+      setTrips([]);
     } finally {
       if (showLoadingSpinner) setIsLoading(false);
       setLastUpdated(new Date());
@@ -297,90 +294,4 @@ export default function TripsMonitoringPage() {
       />
     </div>
   );
-}
-
-
-// Visual mock generator if database has no live trips yet
-function generateMockTrips(): Trip[] {
-  return [
-    {
-      tripId: "7bb192a0-4318-4a92-b68e-5b1287c80521",
-      tripCode: "GM-20261005-9981",
-      status: "SEARCHING",
-      vehicleType: "ELECTRIC_MOTORBIKE",
-      pickupAddress: "Nhà hát Thành phố, Quận 1, TP.HCM",
-      pickupLat: 10.77653,
-      pickupLng: 106.700981,
-      dropoffAddress: "Trường ĐH Công nghệ Thông tin, TP. Thủ Đức",
-      dropoffLat: 10.87002,
-      dropoffLng: 106.803054,
-      fareAmountVnd: 76000,
-      finalAmountVnd: 76000,
-      paymentMethod: "CASH",
-      paymentStatus: "PENDING",
-      estimatedDistanceKm: 16.2,
-      estimatedDurationMinutes: 32,
-      co2SavedGrams: 817.29,
-      requestedAt: new Date(Date.now() - 45000).toISOString(),
-    },
-    {
-      tripId: "a2dd6ec6-d201-41d2-9e13-9bd1c7fdac31",
-      tripCode: "GM-20261005-4421",
-      status: "MATCHED",
-      vehicleType: "ELECTRIC_CAR_4SEAT",
-      pickupAddress: "Tòa nhà Landmark 81, Bình Thạnh",
-      pickupLat: 10.795,
-      pickupLng: 106.721,
-      dropoffAddress: "Sân bay Quốc tế Tân Sơn Nhất, Tân Bình",
-      dropoffLat: 10.818,
-      dropoffLng: 106.658,
-      fareAmountVnd: 140000,
-      finalAmountVnd: 140000,
-      paymentMethod: "VNPAY",
-      paymentStatus: "PENDING",
-      estimatedDistanceKm: 12.0,
-      estimatedDurationMinutes: 28,
-      co2SavedGrams: 723.6,
-      requestedAt: new Date(Date.now() - 120000).toISOString(),
-      matchedAt: new Date(Date.now() - 95000).toISOString(),
-      driver: {
-        driverId: "9c12b7a8-1234-5678-9abc-def012345678",
-        fullName: "Nguyễn Minh Thiện",
-        phoneNumber: "0987654321",
-        avatarUrl: "",
-        ratingAvg: 4.95,
-        vehicleModel: "VinFast VF e34",
-        licensePlate: "51K-889.12",
-      },
-    },
-    {
-      tripId: "c3f81e10-1122-3344-5566-778899aabbcc",
-      tripCode: "GM-20261005-1102",
-      status: "COMPLETED",
-      vehicleType: "ELECTRIC_MOTORBIKE",
-      pickupAddress: "Ký túc xá Khu B ĐHQG, Dĩ An",
-      pickupLat: 10.881,
-      pickupLng: 106.782,
-      dropoffAddress: "Chợ Bến Thành, Quận 1",
-      dropoffLat: 10.772,
-      dropoffLng: 106.698,
-      fareAmountVnd: 98000,
-      finalAmountVnd: 98000,
-      paymentMethod: "MOMO",
-      paymentStatus: "PAID",
-      estimatedDistanceKm: 21.0,
-      estimatedDurationMinutes: 45,
-      co2SavedGrams: 1059.45,
-      requestedAt: new Date(Date.now() - 3600000).toISOString(),
-      matchedAt: new Date(Date.now() - 3550000).toISOString(),
-      driver: {
-        driverId: "8b12b7a8-4321-8765-9abc-def012345678",
-        fullName: "Trần Hoàng Nam",
-        phoneNumber: "0912345678",
-        ratingAvg: 4.88,
-        vehicleModel: "VinFast Feliz S",
-        licensePlate: "59-P2 345.67",
-      },
-    },
-  ];
 }

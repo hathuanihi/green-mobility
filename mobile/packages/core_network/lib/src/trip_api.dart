@@ -103,5 +103,20 @@ class TripApi {
     }
     throw Exception('Không thể tải lộ trình chuyến xe');
   }
+
+  /// Tạo hoặc lấy liên kết chia sẻ hành trình cho người thân (token 256-bit)
+  Future<TripShareLinkModel> createShareLink(String tripId) async {
+    final response = await apiClient.dio.post('/trips/$tripId/share');
+    final responseData = response.data;
+    if (responseData is Map<String, dynamic> && responseData['data'] != null) {
+      return TripShareLinkModel.fromJson(responseData['data'] as Map<String, dynamic>);
+    }
+    throw Exception('Không thể tạo liên kết chia sẻ hành trình');
+  }
+
+  /// Thu hồi liên kết chia sẻ hành trình
+  Future<void> revokeShareLink(String tripId) async {
+    await apiClient.dio.delete('/trips/$tripId/share');
+  }
 }
 

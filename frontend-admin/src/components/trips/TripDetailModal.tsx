@@ -701,6 +701,14 @@ export default function TripDetailModal({ trip, onClose }: TripDetailModalProps)
 
         {/* Footer */}
         <div className="mt-6 pt-4 border-t border-slate-800 flex justify-end gap-3">
+          <Link
+            href={`/trips/${trip.tripId}/replay`}
+            onClick={onClose}
+            className="px-4 py-2 text-sm font-semibold rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 transition inline-flex items-center gap-1.5"
+          >
+            <TrendingUp className="w-4 h-4" />
+            <span>Tua lại GPS Replay</span>
+          </Link>
           {active && (
             <Link
               href={`/trips/live-tracking?tripId=${trip.tripId}`}

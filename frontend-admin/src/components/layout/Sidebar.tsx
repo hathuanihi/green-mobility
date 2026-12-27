@@ -21,6 +21,8 @@ import {
   Gift,
   BookOpenCheck,
   Trophy,
+  Tag,
+  Scale,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 
@@ -37,6 +39,8 @@ const navItems = [
   { href: "/incentives/catalog", label: "Eco-Store & Khuyến khích", icon: Gift },
   { href: "/incentives/ledger-audit", label: "Kiểm toán Sổ cái 3 Tiền tệ", icon: BookOpenCheck },
   { href: "/emissions", label: "Hệ số Phát thải", icon: Sliders },
+  { href: "/pricing", label: "Giá cước & Khuyến mãi", icon: Tag },
+  { href: "/disputes", label: "Khiếu nại & Tranh chấp", icon: Scale },
   { href: "/fraud-monitor", label: "Giám sát Gian lận", icon: ShieldCheck },
   { href: "/ai-copilot", label: "AI Admin Copilot", icon: Bot },
 ];
@@ -111,6 +115,11 @@ export default function Sidebar() {
             <p className="text-xs text-slate-400 truncate">
               {user?.phoneNumber || "admin@greenmobility.vn"}
             </p>
+            {user?.role && (
+              <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded text-[9px] font-mono bg-emerald-500/15 text-emerald-300 border border-emerald-500/20">
+                {user.role.replace("ROLE_", "")}
+              </span>
+            )}
           </div>
         </div>
 

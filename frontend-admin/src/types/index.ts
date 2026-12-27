@@ -138,6 +138,7 @@ export interface Trip {
   actualDistanceM?: number;
   actualDurationS?: number;
   co2SavedGrams: number;
+  promoCode?: string;
   driver?: TripDriverSummary;
   cancelReason?: string;
   cancelledBy?: string;
@@ -292,6 +293,10 @@ export interface FraudAlert {
   alertType: string;
   riskScore: number;
   details: string;
+  detectionSource?: "RULE_ENGINE" | "ISOLATION_FOREST" | "HYBRID" | string;
+  mlAnomalyScore?: number;
+  featureContributions?: string;
+  modelVersion?: string;
   resolutionStatus: "PENDING" | "RESOLVED" | "DISMISSED";
   resolvedBy?: string;
   resolvedAt?: string;

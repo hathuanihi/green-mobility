@@ -48,7 +48,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!isLoading) {
-      const isPublicPage = pathname?.startsWith("/login") || pathname?.startsWith("/eco");
+      const isPublicPage =
+        pathname?.startsWith("/login") ||
+        pathname?.startsWith("/eco") ||
+        pathname?.startsWith("/track");
       if (!token && !isPublicPage) {
         router.replace("/login");
       } else if (token && pathname?.startsWith("/login")) {

@@ -12,6 +12,7 @@ export 'src/carbon_api.dart';
 export 'src/incentive_api.dart';
 export 'src/gamification_api.dart';
 export 'src/report_api.dart';
+export 'src/dispute_api.dart';
 export 'src/map_api.dart';
 export 'src/stomp_service.dart';
 

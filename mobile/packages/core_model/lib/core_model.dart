@@ -8,3 +8,5 @@ export 'src/earnings_models.dart';
 export 'src/withdrawal_models.dart';
 export 'src/incentive_models.dart';
 export 'src/gamification_models.dart';
+export 'src/dispute_models.dart';
+export 'src/share_models.dart';

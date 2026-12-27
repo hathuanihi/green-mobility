@@ -389,6 +389,7 @@ class TripEstimateRequestModel {
   final String? vehicleType;
   final String? voucherRedemptionId;
   final String? voucherCode;
+  final String? promoCode;
 
   const TripEstimateRequestModel({
     required this.pickupAddress,
@@ -400,6 +401,7 @@ class TripEstimateRequestModel {
     this.vehicleType,
     this.voucherRedemptionId,
     this.voucherCode,
+    this.promoCode,
   });
 
   Map<String, dynamic> toJson() {
@@ -420,6 +422,9 @@ class TripEstimateRequestModel {
     if (voucherCode != null && voucherCode!.isNotEmpty) {
       map['voucherCode'] = voucherCode;
     }
+    if (promoCode != null && promoCode!.isNotEmpty) {
+      map['promoCode'] = promoCode;
+    }
     return map;
   }
 }
@@ -435,6 +440,7 @@ class TripRequestModel {
   final String paymentMethod;
   final String? voucherRedemptionId;
   final String? voucherCode;
+  final String? promoCode;
   final String? notes;
 
   const TripRequestModel({
@@ -448,6 +454,7 @@ class TripRequestModel {
     this.paymentMethod = 'CASH',
     this.voucherRedemptionId,
     this.voucherCode,
+    this.promoCode,
     this.notes,
   });
 
@@ -467,6 +474,9 @@ class TripRequestModel {
     }
     if (voucherCode != null && voucherCode!.isNotEmpty) {
       map['voucherCode'] = voucherCode;
+    }
+    if (promoCode != null && promoCode!.isNotEmpty) {
+      map['promoCode'] = promoCode;
     }
     if (notes != null && notes!.isNotEmpty) {
       map['notes'] = notes;

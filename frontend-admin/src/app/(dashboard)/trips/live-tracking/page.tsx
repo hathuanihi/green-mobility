@@ -31,6 +31,7 @@ import { fetchLiveTrips, fetchTodayStats, toggleTripSimulation } from "@/lib/tri
 import { decodePolylineToLngLat, anchorRouteEndpoints, splitRouteAtPosition } from "@/lib/polyline";
 import { VEHICLE_CONFIG, TRIP_STATUS_CONFIG } from "@/constants";
 import { formatCurrency, formatTime } from "@/lib/formatters";
+import CarbonHeatmapLayer from "@/components/maps/CarbonHeatmapLayer";
 
 const GOONG_MAPTILES_KEY = process.env.NEXT_PUBLIC_GOONG_MAPTILES_KEY || "";
 const GOONG_DARK_STYLE = `https://tiles.goong.io/assets/goong_map_dark.json?api_key=${GOONG_MAPTILES_KEY}`;
@@ -70,6 +71,7 @@ export default function LiveTrackingPage() {
 
   // Map state
   const [mapMode, setMapMode] = useState<"GOONG" | "RADAR">("GOONG");
+  const [showHeatmap, setShowHeatmap] = useState(false);
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<maplibregl.Map | null>(null);
   const driverMarkersRef = useRef<
@@ -688,6 +690,19 @@ export default function LiveTrackingPage() {
               Tactical Radar
             </button>
           </div>
+
+          <button
+            onClick={() => setShowHeatmap((v) => !v)}
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition ${
+              showHeatmap
+                ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300"
+                : "bg-slate-900 border-slate-800 text-slate-300 hover:text-white"
+            }`}
+          >
+            <Leaf className="w-3.5 h-3.5" />
+            <span>Heatmap CO₂</span>
+          </button>
+          <CarbonHeatmapLayer map={mapInstanceRef.current} enabled={showHeatmap} period="MONTHLY" />
 
           <button
             onClick={() => loadData(false)}
