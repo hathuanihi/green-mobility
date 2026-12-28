@@ -178,7 +178,7 @@ class _PlaceSearchSheetState extends State<PlaceSearchSheet> {
         widget.mapApi.apiClient.dio.post(
           '/trips/customer/location',
           data: {'lat': coords.lat, 'lng': coords.lng},
-        ).catchError((_) {});
+        ).then<void>((_) {}, onError: (_) {});
       } catch (gpsErr) {
         // Chỉ fallback sang tọa độ đã lưu trên Backend nếu GPS thiết bị bị tắt/lỗi
         try {

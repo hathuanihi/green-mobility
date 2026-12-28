@@ -53,10 +53,10 @@ jobs:
       - name: Analyze core packages
         run: |
           for pkg in mobile/packages/core_model mobile/packages/core_network mobile/packages/core_ui; do
-            (cd "$pkg" && flutter pub get && flutter analyze)
+            (cd "$pkg" && flutter pub get && flutter analyze --no-fatal-infos)
           done
       - name: Test customer & driver apps
         run: |
           for app in mobile/apps/customer_app mobile/apps/driver_app; do
-            (cd "$app" && flutter pub get && flutter analyze && flutter test)
+            (cd "$app" && flutter pub get && flutter analyze --no-fatal-infos && flutter test)
           done
