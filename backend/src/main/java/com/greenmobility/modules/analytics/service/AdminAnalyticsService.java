@@ -513,6 +513,63 @@ public class AdminAnalyticsService {
         return new DistrictRef("Khu vực khác (TP.HCM)", List.of(), 10.7769, 106.7009);
     }
 
+    @Transactional(readOnly = true)
+    public Map<String, Object> getCarbonHeatmapGeoJson(String period) {
+        DateWindow w = resolveWindow(period);
+        StringBuilder sql = new StringBuilder("""
+                SELECT
+                    ST_Y(ST_SnapToGrid(pickup_geom, 0.005)) AS lat,
+                    ST_X(ST_SnapToGrid(pickup_geom, 0.005)) AS lng,
+                    COUNT(*) AS trip_count,
+                    COALESCE(SUM(co2_saved_grams), 0) AS co2_grams
+                FROM trips
+                WHERE status = 'COMPLETED'
+                  AND pickup_geom IS NOT NULL
+                """);
+        List<Object> params = new ArrayList<>();
+        if (w.fromInst() != null) {
+            sql.append(" AND completed_at >= ?");
+            params.add(Timestamp.from(w.fromInst()));
+        }
+        if (w.toInst() != null) {
+            sql.append(" AND completed_at < ?");
+            params.add(Timestamp.from(w.toInst()));
+        }
+        sql.append(" GROUP BY ST_SnapToGrid(pickup_geom, 0.005) ORDER BY co2_grams DESC LIMIT 500");
+
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql.toString(), params.toArray());
+        double maxCo2 = rows.stream()
+                .mapToDouble(r -> toBd(r.get("co2_grams")).doubleValue())
+                .max().orElse(1.0);
+        if (maxCo2 <= 0) maxCo2 = 1.0;
+
+        List<Map<String, Object>> features = new ArrayList<>(rows.size());
+        for (Map<String, Object> row : rows) {
+            double lat = toBd(row.get("lat")).doubleValue();
+            double lng = toBd(row.get("lng")).doubleValue();
+            long count = row.get("trip_count") instanceof Number n ? n.longValue() : 0L;
+            double co2 = toBd(row.get("co2_grams")).doubleValue();
+            double weight = Math.max(0.1, Math.min(1.0, co2 / maxCo2));
+
+            Map<String, Object> props = new LinkedHashMap<>();
+            props.put("tripCount", count);
+            props.put("co2Grams", BigDecimal.valueOf(co2).setScale(2, RoundingMode.HALF_UP));
+            props.put("weight", BigDecimal.valueOf(weight).setScale(4, RoundingMode.HALF_UP));
+
+            features.add(Map.of(
+                    "type", "Feature",
+                    "geometry", Map.of("type", "Point", "coordinates", List.of(lng, lat)),
+                    "properties", props
+            ));
+        }
+
+        Map<String, Object> geoJson = new LinkedHashMap<>();
+        geoJson.put("type", "FeatureCollection");
+        geoJson.put("period", w.normalizedPeriod());
+        geoJson.put("features", features);
+        return geoJson;
+    }
+
     private String csvEscape(String value) {
         if (value == null) return "";
         if (value.contains(",") || value.contains("\"") || value.contains("\n")) {

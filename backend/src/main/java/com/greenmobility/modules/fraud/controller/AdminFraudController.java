@@ -156,8 +156,6 @@ public class AdminFraudController {
     @GetMapping("/alerts")
     public ResponseEntity<ApiResponse<List<FraudAlertDto>>> getAlerts(
             @RequestParam(required = false) String status) {
-        seedInitialAlertsIfEmpty();
-
         List<FraudAlert> list;
         if (status != null && !status.trim().isEmpty() && !status.equalsIgnoreCase("ALL")) {
             list = fraudAlertRepository.findByResolutionStatusOrderByCreatedAtDesc(status.toUpperCase());
@@ -175,7 +173,6 @@ public class AdminFraudController {
     @Operation(summary = "Thống kê tổng quan rủi ro & gian lận")
     @GetMapping("/stats")
     public ResponseEntity<ApiResponse<FraudStatsDto>> getStats() {
-        seedInitialAlertsIfEmpty();
         long total = fraudAlertRepository.count();
         long pending = fraudAlertRepository.countByResolutionStatus("PENDING");
         long resolved = fraudAlertRepository.countByResolutionStatus("RESOLVED");

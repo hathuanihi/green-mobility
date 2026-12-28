@@ -3,6 +3,7 @@
 import React, { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Sidebar from "@/components/layout/Sidebar";
+import CopilotDrawer from "@/components/copilot/CopilotDrawer";
 import { useAuth } from "@/lib/auth";
 
 export default function DashboardLayout({
@@ -38,6 +39,7 @@ export default function DashboardLayout({
     <div className="flex h-screen bg-slate-950 text-slate-100 overflow-hidden">
       <Sidebar />
       <main className="flex-1 overflow-y-auto p-8">{children}</main>
+      <CopilotDrawer />
     </div>
   );
 }

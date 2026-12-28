@@ -24,4 +24,20 @@ public interface FraudModuleApi {
             Integer newBatteryPercent,
             Boolean isMockLocation,
             boolean inActiveTrip);
+
+    default List<FraudAlertSummaryDto> getAlertsForTrip(UUID tripId) {
+        return List.of();
+    }
+
+    record FraudAlertSummaryDto(
+            UUID id,
+            String alertType,
+            java.math.BigDecimal riskScore,
+            String detectionSource,
+            java.math.BigDecimal mlAnomalyScore,
+            String resolutionStatus,
+            String details,
+            String featureContributions,
+            java.time.Instant createdAt
+    ) {}
 }

@@ -148,6 +148,9 @@ public class TripService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.greenmobility.modules.incentive.api.IncentiveModuleApi incentiveModuleApi;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.greenmobility.modules.pricing.api.PricingModuleApi pricingModuleApi;
+
     public TripEstimateResponse estimateTrip(TripEstimateRequest request) {
         return estimateTrip(request, null);
     }
@@ -177,6 +180,12 @@ public class TripService {
 
         boolean hasVoucher = request.getVoucherRedemptionId() != null
                 || (request.getVoucherCode() != null && !request.getVoucherCode().isBlank());
+        boolean hasPromo = request.getPromoCode() != null && !request.getPromoCode().isBlank();
+        if (hasVoucher && hasPromo) {
+            throw new com.greenmobility.common.exception.PaymentBusinessException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "PROMO_CANNOT_STACK",
+                    "Không thể áp dụng đồng thời Voucher Eco-Store và Mã khuyến mãi nền tảng");
+        }
         if (hasVoucher && customerId != null && incentiveModuleApi != null) {
             var preview = incentiveModuleApi.previewVoucher(
                     customerId, request.getVoucherRedemptionId(), request.getVoucherCode(), fare);
@@ -184,6 +193,11 @@ public class TripService {
             res.setFinalAmountVnd(preview.finalFareVnd());
             res.setVoucherCode(preview.voucherCode());
             res.setVoucherTitle(preview.title());
+        } else if (hasPromo && pricingModuleApi != null) {
+            var preview = pricingModuleApi.previewPromo(customerId, request.getPromoCode(), request.getVehicleType(), fare);
+            res.setDiscountAmountVnd(preview.discountAmountVnd());
+            res.setFinalAmountVnd(preview.finalFareVnd());
+            res.setPromoCode(preview.promoCode());
         } else {
             res.setDiscountAmountVnd(BigDecimal.ZERO);
             res.setFinalAmountVnd(fare);
@@ -254,6 +268,12 @@ public class TripService {
 
         boolean hasVoucher = request.getVoucherRedemptionId() != null
                 || (request.getVoucherCode() != null && !request.getVoucherCode().isBlank());
+        boolean hasPromo = request.getPromoCode() != null && !request.getPromoCode().isBlank();
+        if (hasVoucher && hasPromo) {
+            throw new com.greenmobility.common.exception.PaymentBusinessException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "PROMO_CANNOT_STACK",
+                    "Không thể áp dụng đồng thời Voucher Eco-Store và Mã khuyến mãi nền tảng");
+        }
         if (hasVoucher && incentiveModuleApi != null) {
             var reservation = incentiveModuleApi.reserveVoucherForTrip(
                     customerId,
@@ -263,6 +283,14 @@ public class TripService {
                     fare);
             savedTrip.setVoucherRedemptionId(reservation.voucherRedemptionId());
             savedTrip.setVoucherCode(reservation.voucherCode());
+            savedTrip.setDiscountAmount(reservation.discountAmountVnd());
+            savedTrip.setFinalAmount(reservation.finalFareVnd());
+            savedTrip = tripRepository.save(savedTrip);
+        } else if (hasPromo && pricingModuleApi != null) {
+            var reservation = pricingModuleApi.reservePromoForTrip(
+                    customerId, savedTrip.getId(), request.getPromoCode(), request.getVehicleType(), fare);
+            savedTrip.setPromoCampaignId(reservation.campaignId());
+            savedTrip.setPromoCode(reservation.promoCode());
             savedTrip.setDiscountAmount(reservation.discountAmountVnd());
             savedTrip.setFinalAmount(reservation.finalFareVnd());
             savedTrip = tripRepository.save(savedTrip);
@@ -354,6 +382,9 @@ public class TripService {
 
         if (incentiveModuleApi != null && savedTrip.getVoucherRedemptionId() != null) {
             incentiveModuleApi.releaseVoucherForCancelledTrip(tripId);
+        }
+        if (pricingModuleApi != null && savedTrip.getPromoCampaignId() != null) {
+            pricingModuleApi.releasePromoForCancelledTrip(tripId);
         }
 
         // Notify via WebSocket STOMP
@@ -529,6 +560,9 @@ public class TripService {
             tripRepository.save(trip);
             if (incentiveModuleApi != null && trip.getVoucherRedemptionId() != null) {
                 incentiveModuleApi.releaseVoucherForCancelledTrip(trip.getId());
+            }
+            if (pricingModuleApi != null && trip.getPromoCampaignId() != null) {
+                pricingModuleApi.releasePromoForCancelledTrip(trip.getId());
             }
             return Optional.empty();
         }
@@ -1078,6 +1112,9 @@ public class TripService {
         if (incentiveModuleApi != null && savedTrip.getVoucherRedemptionId() != null) {
             incentiveModuleApi.markVoucherUsedForTrip(tripId);
         }
+        if (pricingModuleApi != null && savedTrip.getPromoCampaignId() != null) {
+            pricingModuleApi.markPromoUsedForTrip(tripId);
+        }
 
         // 6. Update Driver Profile: total_trips_completed += 1 and total CO2 saved
         DriverProfile driverProfile = driverProfileRepository.findById(driverId).orElse(null);
@@ -1247,6 +1284,9 @@ public class TripService {
 
         if (incentiveModuleApi != null && trip.getVoucherRedemptionId() != null) {
             incentiveModuleApi.releaseVoucherForCancelledTrip(tripId);
+        }
+        if (pricingModuleApi != null && trip.getPromoCampaignId() != null) {
+            pricingModuleApi.releasePromoForCancelledTrip(tripId);
         }
 
         // Clean up Redis & return driver to pool
@@ -1433,6 +1473,7 @@ public class TripService {
         dto.setFinalAmountVnd(trip.getFinalAmount());
         dto.setVoucherRedemptionId(trip.getVoucherRedemptionId());
         dto.setVoucherCode(trip.getVoucherCode());
+        dto.setPromoCode(trip.getPromoCode());
         dto.setPaymentMethod(trip.getPaymentMethod());
         dto.setPaymentStatus(trip.getPaymentStatus());
 

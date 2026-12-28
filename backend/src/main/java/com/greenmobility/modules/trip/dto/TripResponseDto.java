@@ -26,6 +26,7 @@ public class TripResponseDto {
     private BigDecimal finalAmountVnd;
     private UUID voucherRedemptionId;
     private String voucherCode;
+    private String promoCode;
     private PaymentMethod paymentMethod;
     private PaymentStatus paymentStatus;
     private Double estimatedDistanceKm;
@@ -282,6 +283,14 @@ public class TripResponseDto {
 
     public void setVoucherCode(String voucherCode) {
         this.voucherCode = voucherCode;
+    }
+
+    public String getPromoCode() {
+        return promoCode;
+    }
+
+    public void setPromoCode(String promoCode) {
+        this.promoCode = promoCode;
     }
 }
 

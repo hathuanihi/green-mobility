@@ -41,6 +41,8 @@ public class TripEstimateRequest {
 
     private String voucherCode;
 
+    private String promoCode;
+
     public TripEstimateRequest() {}
 
     public Double getPickupLat() {
@@ -113,5 +115,13 @@ public class TripEstimateRequest {
 
     public void setVoucherCode(String voucherCode) {
         this.voucherCode = voucherCode;
+    }
+
+    public String getPromoCode() {
+        return promoCode;
+    }
+
+    public void setPromoCode(String promoCode) {
+        this.promoCode = promoCode;
     }
 }

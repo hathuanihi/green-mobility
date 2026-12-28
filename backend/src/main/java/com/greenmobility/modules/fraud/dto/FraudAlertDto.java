@@ -21,6 +21,10 @@ public class FraudAlertDto {
     private String alertType;
     private BigDecimal riskScore;
     private String details;
+    private String detectionSource;
+    private BigDecimal mlAnomalyScore;
+    private String featureContributions;
+    private String modelVersion;
     private String resolutionStatus;
     private UUID resolvedBy;
     private Instant resolvedAt;
@@ -45,6 +49,10 @@ public class FraudAlertDto {
         dto.setAlertType(entity.getAlertType());
         dto.setRiskScore(entity.getRiskScore());
         dto.setDetails(entity.getDetails());
+        dto.setDetectionSource(entity.getDetectionSource() != null ? entity.getDetectionSource() : "RULE_ENGINE");
+        dto.setMlAnomalyScore(entity.getMlAnomalyScore());
+        dto.setFeatureContributions(entity.getFeatureContributions());
+        dto.setModelVersion(entity.getModelVersion());
         dto.setResolutionStatus(entity.getResolutionStatus());
         dto.setResolvedBy(entity.getResolvedBy());
         dto.setResolvedAt(entity.getResolvedAt());
@@ -93,6 +101,18 @@ public class FraudAlertDto {
 
     public String getDetails() { return details; }
     public void setDetails(String details) { this.details = details; }
+
+    public String getDetectionSource() { return detectionSource; }
+    public void setDetectionSource(String detectionSource) { this.detectionSource = detectionSource; }
+
+    public BigDecimal getMlAnomalyScore() { return mlAnomalyScore; }
+    public void setMlAnomalyScore(BigDecimal mlAnomalyScore) { this.mlAnomalyScore = mlAnomalyScore; }
+
+    public String getFeatureContributions() { return featureContributions; }
+    public void setFeatureContributions(String featureContributions) { this.featureContributions = featureContributions; }
+
+    public String getModelVersion() { return modelVersion; }
+    public void setModelVersion(String modelVersion) { this.modelVersion = modelVersion; }
 
     public String getResolutionStatus() { return resolutionStatus; }
     public void setResolutionStatus(String resolutionStatus) { this.resolutionStatus = resolutionStatus; }

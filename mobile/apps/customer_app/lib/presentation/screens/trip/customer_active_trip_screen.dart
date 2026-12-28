@@ -550,6 +550,11 @@ class _CustomerActiveTripScreenState extends State<CustomerActiveTripScreen>
                             ),
                           ),
                         ),
+                        IconButton(
+                          tooltip: 'Chia sẻ hành trình',
+                          icon: const Icon(Icons.share_location_rounded, color: Color(0xFF10B981), size: 20),
+                          onPressed: _openShareTripSheet,
+                        ),
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -838,6 +843,84 @@ class _CustomerActiveTripScreenState extends State<CustomerActiveTripScreen>
         ),
       ),
     );
+  }
+
+  Future<void> _openShareTripSheet() async {
+    try {
+      final link = await widget.tripRepository.tripApi.createShareLink(widget.trip.tripId);
+      if (!mounted) return;
+      await showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: const Color(0xFF0F172A),
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        builder: (ctx) => Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Chia sẻ hành trình trực tiếp',
+                style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Người thân chỉ xem được vị trí xe & lộ trình (SĐT và biển số đầy đủ được ẩn an toàn).',
+                style: TextStyle(color: Colors.white60, fontSize: 12),
+              ),
+              const SizedBox(height: 12),
+              SelectableText(
+                link.sharePath,
+                style: const TextStyle(color: Color(0xFF34D399), fontFamily: 'monospace', fontSize: 12),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      icon: const Icon(Icons.copy, size: 16),
+                      label: const Text('Sao chép liên kết'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF10B981),
+                        foregroundColor: Colors.black,
+                      ),
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: link.sharePath));
+                        Navigator.pop(ctx);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Đã sao chép liên kết chia sẻ')),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  OutlinedButton(
+                    onPressed: () async {
+                      await widget.tripRepository.tripApi.revokeShareLink(widget.trip.tripId);
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Đã thu hồi liên kết chia sẻ')),
+                        );
+                      }
+                    },
+                    child: const Text('Thu hồi', style: TextStyle(color: Colors.redAccent)),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Không thể tạo liên kết chia sẻ: $e')),
+        );
+      }
+    }
   }
 
   Widget _buildTripProgressStepper() {

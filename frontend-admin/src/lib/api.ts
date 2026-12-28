@@ -75,13 +75,13 @@ apiClient.interceptors.response.use(
     const requestUrl = originalRequest?.url || "";
     const isAuthEndpoint = requestUrl.includes("/auth/login") || requestUrl.includes("/auth/refresh");
 
-    // Spring Security 6 returns 401 (or 403 before AuthenticationEntryPoint) when JWT expires
+    // Only rotate token on 401 (expired/invalid JWT); 403 means valid user lacks RBAC role permission
     if (
       typeof window !== "undefined" &&
       originalRequest &&
       !originalRequest._retry &&
       !isAuthEndpoint &&
-      (status === 401 || status === 403)
+      status === 401
     ) {
       originalRequest._retry = true;
 

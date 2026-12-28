@@ -18,7 +18,7 @@ import java.util.List;
 @Tag(name = "1. Administration Operations", description = "Các API Giám sát và Điều phối Chuyến xe dành cho Quản trị viên")
 @RestController
 @RequestMapping("/admin/trips")
-@PreAuthorize("hasAnyAuthority('ROLE_ADMIN', 'ROLE_OPERATOR')")
+@PreAuthorize("hasAnyAuthority('ROLE_ADMIN', 'ROLE_OPERATOR', 'ROLE_FINANCE')")
 public class AdminTripController {
 
     private final TripService tripService;

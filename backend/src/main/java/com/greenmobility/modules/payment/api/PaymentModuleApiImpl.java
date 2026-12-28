@@ -18,13 +18,24 @@ public class PaymentModuleApiImpl implements PaymentModuleApi {
     private final PaymentRepository paymentRepository;
     private final LedgerAccountRepository accountRepository;
     private final PlatformSettingsService settingsService;
+    private final com.greenmobility.modules.payment.service.RefundService refundService;
 
     public PaymentModuleApiImpl(PaymentRepository paymentRepository,
                                 LedgerAccountRepository accountRepository,
                                 PlatformSettingsService settingsService) {
+        this(paymentRepository, accountRepository, settingsService, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public PaymentModuleApiImpl(PaymentRepository paymentRepository,
+                                LedgerAccountRepository accountRepository,
+                                PlatformSettingsService settingsService,
+                                @org.springframework.beans.factory.annotation.Autowired(required = false)
+                                com.greenmobility.modules.payment.service.RefundService refundService) {
         this.paymentRepository = paymentRepository;
         this.accountRepository = accountRepository;
         this.settingsService = settingsService;
+        this.refundService = refundService;
     }
 
     @Override
@@ -62,5 +73,18 @@ public class PaymentModuleApiImpl implements PaymentModuleApi {
     @Override
     public long getCashDebtLimitVnd() {
         return settingsService.getCashDebtLimitVnd();
+    }
+
+    @Override
+    public UUID refundTripForDispute(UUID adminId, String adminEmail, UUID tripId, long amountVnd, String reason, String ipAddress) {
+        var payment = paymentRepository.findFirstByTripIdOrderByCreatedAtDesc(tripId)
+                .orElseThrow(() -> new com.greenmobility.common.exception.PaymentBusinessException(
+                        org.springframework.http.HttpStatus.NOT_FOUND,
+                        "PAYMENT_NOT_FOUND",
+                        "Không tìm thấy giao dịch thanh toán của chuyến đi để hoàn tiền"));
+        refundService.refund(adminId, adminEmail, payment.getId(),
+                new com.greenmobility.modules.payment.dto.AdminFinanceDtos.RefundRequest(amountVnd, reason, true),
+                ipAddress);
+        return payment.getId();
     }
 }

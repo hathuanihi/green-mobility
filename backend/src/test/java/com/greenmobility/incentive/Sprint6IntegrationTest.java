@@ -827,17 +827,17 @@ class Sprint6IntegrationTest {
                         .header("Authorization", "Bearer " + customerAToken))
                 .andExpect(status().isNotFound());
 
-        // Refresh token rejected as Bearer access token
+        // Refresh token rejected as Bearer access token (401 Unauthorized per RFC 7235)
         String refreshToken = jwtTokenProvider.generateRefreshToken(customerUserA.getId(), customerUserA.getPhoneNumber());
         mockMvc.perform(get("/incentive/summary")
                         .header("Authorization", "Bearer " + refreshToken))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized());
 
         // Disabled user blocked both on login and with pre-issued JWT
         String disabledJwt = jwtTokenProvider.generateToken(disabledUser.getId(), disabledUser.getPhoneNumber(), Role.ROLE_CUSTOMER.name());
         mockMvc.perform(get("/incentive/summary")
                         .header("Authorization", "Bearer " + disabledJwt))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized());
         mockMvc.perform(post("/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"phoneNumber\":\"0900990005\",\"password\":\"Admin@123456\"}"))
