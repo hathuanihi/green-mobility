@@ -43,6 +43,9 @@ public class WithdrawalService {
     private final PlatformSettingsService settingsService;
     private final EncryptionService encryptionService;
     private final AuditLogService auditLogService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.greenmobility.modules.notification.api.NotificationModuleApi notificationModuleApi;
     private final OutboxService outboxService;
     private final SimpMessagingTemplate messagingTemplate;
     private final DriverPublicService driverPublicService;
@@ -156,6 +159,15 @@ public class WithdrawalService {
 
         WithdrawalRequest saved = withdrawalRepository.save(wr);
         recordWithdrawalOutbox(saved);
+        if (notificationModuleApi != null) {
+            notificationModuleApi.notifyAdmins(
+                    "NEW_WITHDRAWAL_REQUEST",
+                    "Yêu cầu rút tiền tài xế mới",
+                    String.format("Tài xế %s yêu cầu rút %,d VNĐ về ngân hàng %s (*%s).",
+                            accountHolder, amountVnd, bankCode, last4),
+                    Map.of("withdrawalId", saved.getId().toString(), "amountVnd", amountVnd)
+            );
+        }
         return toDto(saved);
     }
 
@@ -197,6 +209,16 @@ public class WithdrawalService {
 
         recordWithdrawalOutbox(saved);
         notifyDriverWithdrawalUpdated(saved);
+        if (notificationModuleApi != null) {
+            notificationModuleApi.notifyUser(
+                    saved.getDriverUserId(),
+                    "WITHDRAWAL_APPROVED",
+                    "Yêu cầu rút tiền đã được duyệt!",
+                    String.format("Số tiền %,d VNĐ đã được chuyển về tài khoản %s (*%s).",
+                            saved.getAmountVnd(), saved.getBankCode(), saved.getBankAccountLast4()),
+                    Map.of("withdrawalId", saved.getId().toString(), "amountVnd", saved.getAmountVnd())
+            );
+        }
         return toDto(saved);
     }
 
@@ -239,6 +261,16 @@ public class WithdrawalService {
 
         recordWithdrawalOutbox(saved);
         notifyDriverWithdrawalUpdated(saved);
+        if (notificationModuleApi != null) {
+            notificationModuleApi.notifyUser(
+                    saved.getDriverUserId(),
+                    "WITHDRAWAL_REJECTED",
+                    "Yêu cầu rút tiền bị từ chối",
+                    String.format("Yêu cầu rút %,d VNĐ bị từ chối (%s). Tiền đã được hoàn về ví thu nhập của bạn.",
+                            saved.getAmountVnd(), reason != null ? reason : "Không hợp lệ"),
+                    Map.of("withdrawalId", saved.getId().toString(), "amountVnd", saved.getAmountVnd())
+            );
+        }
         return toDto(saved);
     }
 

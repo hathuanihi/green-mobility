@@ -60,6 +60,9 @@ public class AdminFraudController {
     @Autowired(required = false)
     private AuditLogService auditLogService;
 
+    @Autowired(required = false)
+    private com.greenmobility.modules.notification.api.NotificationModuleApi notificationModuleApi;
+
     public AdminFraudController(
             FraudAlertRepository fraudAlertRepository,
             DriverProfileRepository driverProfileRepository,
@@ -346,6 +349,19 @@ public class AdminFraudController {
         payload.put("riskScore", alert.getRiskScore());
         payload.put("timestamp", Instant.now().toString());
         messagingTemplate.convertAndSend("/topic/driver-enforcement/" + driverId, payload);
+        if (notificationModuleApi != null) {
+            driverProfileRepository.findById(driverId).ifPresent(p -> {
+                if (p.getUserId() != null) {
+                    notificationModuleApi.notifyUser(
+                            p.getUserId(),
+                            "FRAUD_ENFORCEMENT_" + action,
+                            title,
+                            message,
+                            Map.of("action", action, "alertId", alert.getId().toString())
+                    );
+                }
+            });
+        }
     }
 
     private void recordAudit(UUID adminId, String adminEmail, String action, String targetType,

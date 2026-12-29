@@ -40,6 +40,9 @@ public class FraudDetectionService {
     private final FraudAlertRepository fraudAlertRepository;
     private final ObjectMapper objectMapper;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.greenmobility.modules.notification.api.NotificationModuleApi notificationModuleApi;
+
     public FraudDetectionService(FraudAlertRepository fraudAlertRepository, ObjectMapper objectMapper) {
         this.fraudAlertRepository = fraudAlertRepository;
         this.objectMapper = objectMapper;
@@ -190,9 +193,20 @@ public class FraudDetectionService {
         try {
             String detailsJson = objectMapper.writeValueAsString(detailsMap);
             FraudAlert alert = new FraudAlert(tripId, driverId, customerId, alertType, riskScore, detailsJson);
-            fraudAlertRepository.save(alert);
+            FraudAlert saved = fraudAlertRepository.save(alert);
             log.warn("FRAUD ALERT CREATED: type={}, driverId={}, tripId={}, riskScore={}",
                     alertType, driverId, tripId, riskScore);
+            if (notificationModuleApi != null) {
+                String reason = String.valueOf(detailsMap.getOrDefault("reason", "Phát hiện hành vi bất thường"));
+                notificationModuleApi.notifyAdmins(
+                        "FRAUD_ALERT_DETECTED",
+                        "Cảnh báo gian lận " + alertType + " (Risk " + riskScore + "%)",
+                        reason,
+                        Map.of("alertId", saved.getId() != null ? saved.getId().toString() : "",
+                                "alertType", alertType,
+                                "riskScore", riskScore.doubleValue())
+                );
+            }
         } catch (JsonProcessingException e) {
             log.error("Failed to serialize fraud alert details: {}", e.getMessage());
         }

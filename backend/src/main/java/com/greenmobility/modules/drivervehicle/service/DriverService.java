@@ -43,6 +43,9 @@ public class DriverService {
     private final UserPublicService userPublicService;
     private final FileStorageService fileStorageService;
     private final FaceVerificationService faceVerificationService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.greenmobility.modules.notification.api.NotificationModuleApi notificationModuleApi;
     private final DriverGeoRedisRepository driverGeoRepository;
     private final TripRepository tripRepository;
 
@@ -162,6 +165,16 @@ public class DriverService {
         vehicle.setIsVerified(false);
 
         vehicleRepository.save(vehicle);
+
+        if (notificationModuleApi != null) {
+            notificationModuleApi.notifyAdmins(
+                    "NEW_KYC_SUBMISSION",
+                    "Hồ sơ KYC tài xế mới cần thẩm định",
+                    String.format("Tài xế vừa nộp hồ sơ KYC cùng xe %s %s (%s). Vui lòng kiểm duyệt trong mục Tài xế & KYC.",
+                            request.getMake(), request.getModel(), request.getLicensePlate()),
+                    java.util.Map.of("driverId", savedProfile.getId().toString(), "licensePlate", request.getLicensePlate())
+            );
+        }
 
         return new KycSubmitResponse(savedProfile.getId(), savedProfile.getKycStatus().name(),
                 savedProfile.getCreatedAt());

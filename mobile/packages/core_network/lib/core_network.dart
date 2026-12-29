@@ -14,6 +14,7 @@ export 'src/gamification_api.dart';
 export 'src/report_api.dart';
 export 'src/dispute_api.dart';
 export 'src/map_api.dart';
+export 'src/notification_api.dart';
 export 'src/stomp_service.dart';
 
 class AppConfig {

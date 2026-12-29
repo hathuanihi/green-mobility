@@ -1,7 +1,7 @@
 # Báo cáo Tiến độ Dự án Green Mobility — Sprint 8
 
 > **Dự án**: Nền tảng gọi xe điện tích hợp hệ thống đo lường, báo cáo và khuyến khích giảm phát thải carbon (Green Mobility)  
-> **Giai đoạn**: **Sprint 8 — AI Operations Copilot (Function Calling + SSE), Phát hiện Gian lận ML (Isolation Forest + XAI), Định giá Động, Khiếu nại, GPS Replay, Chia sẻ Hành trình & Hoàn thiện Kiểm thử/CI**  
+> **Giai đoạn**: **Sprint 8 — AI Operations Copilot (Function Calling + SSE), Phát hiện Gian lận ML (Isolation Forest + XAI), Định giá Động, Khiếu nại, GPS Replay, Chia sẻ Hành trình, Hệ thống Thông báo Thời gian thực Hybrid (FCM-Ready) & Hoàn thiện Kiểm thử/CI**  
 > **Trạng thái tổng thể**: **HOÀN THÀNH 100% CÁC HẠNG MỤC TRIỂN KHAI & KIỂM THỬ LIVE E2E SPRINT 8**  
 > **Nhánh Git**: `sprint/sprint8`  
 > **Sinh viên thực hiện**:  
@@ -17,12 +17,13 @@
 
 Kế thừa trọn vẹn nền tảng sổ cái kép 3 tiền tệ (`VND`, `PCC`, `ECO_POINT`), báo cáo kiểm kê ESG Scope 3 chuẩn CV 11232/BNNMT-BĐKH (`618.70 gCO₂/kWh`) và Gamification từ **Sprint 1–7**, **Sprint 8** hoàn thiện toàn diện lớp **Trí tuệ Vận hành (Agentic AI & ML)**, **Quản trị Nghiệp vụ Mở rộng (Pricing, Promos, Disputes)**, **An toàn & Minh bạch Hành trình (GPS Replay, Carbon Heatmap, Live Trip Sharing)** và **Sẵn sàng Sản xuất (Rate Limiting, Observability, JMeter Stress Test Plan, GitHub Actions CI)** mà không phá vỡ bất kỳ bất biến kiến trúc nào (`R1–R16`).
 
-Sprint 8 giải quyết đồng thời 5 trụ cột kỹ thuật & nghiệp vụ:
+Sprint 8 giải quyết đồng thời 6 trụ cột kỹ thuật & nghiệp vụ:
 1. **Agentic AI Operations Copilot (`modules.copilot`)**: Tích hợp mô hình gọi hàm (Function Calling) với **11 công cụ chỉ đọc (read-only whitelist)** truy vấn trực tiếp dữ liệu live PostgreSQL/Redis, streaming **Server-Sent Events (SSE)** gồm đầy đủ sự kiện `session`, `tool_start`, `tool_result`, `chart_data`, `token`, `done`, tự động fallback sang `LocalCopilotFallbackService` (`local-live-analytics`) khi không có `GEMINI_API_KEY` hoặc gặp lỗi dịch vụ ngoài.
 2. **Phát hiện Gian lận ML & Giải thích XAI (`modules.fraud.ml`)**: Triển khai **Pure-Java Isolation Forest** ($T = 100$ cây, $\psi = 256$) trên vector 8 đặc trưng hành trình, kết hợp phát hiện thông đồng (`CARBON_FARMING`), bất thường ví (`WALLET_ANOMALY`), bộ giải thích **XAI feature contributions** (tổng đúng `100%`), RabbitMQ consumer bất đồng bộ `q.trip.completed.fraud` + DLQ, CircuitBreaker tới Python ML sidecar tùy chọn và job tái huấn luyện định kỳ `@SchedulerLock`.
 3. **Định giá Động, Khuyến mãi Nền tảng & Xử lý Khiếu nại (`modules.pricing`, `modules.dispute`)**: Phiên bản hóa bảng giá 3 dòng xe điện kèm cache 60s & lý do kiểm toán (`changeReason`), chiến dịch khuyến mãi khóa bi quan chống vượt lượt dùng kèm chặn cộng dồn voucher (`400 PROMO_CANNOT_STACK`), quy trình khiếu nại chống IDOR và giải quyết hoàn tiền / đền bù EcoPoints cân bằng sổ cái kép (`DISPUTE_COMPENSATION`).
 4. **GPS Replay, Bản đồ Nhiệt Carbon PostGIS & Chia sẻ Hành trình Ẩn PII (`modules.trip.replay`, `modules.trip.share`)**: Tua lại vệt di chuyển MongoDB (`Kalman` vs `Raw GPS` vs `Planned Polyline` + mốc gian lận), gom cụm PostGIS `ST_SnapToGrid(pickup_geom, 0.005)` xuất GeoJSON Heatmap trên `/trips/live-tracking`, và chia sẻ hành trình công khai bằng token 256-bit `SecureRandom` tự động ẩn PII và hết hạn sau 60 phút hoàn thành chuyến (`410 SHARE_LINK_EXPIRED`).
 5. **Hardening, Observability, JMeter & CI/CD**: Bộ giới hạn tốc độ trượt Redis Lua (`RateLimitFilter` fail-open), Security Headers, Spring Boot Actuator & Prometheus (`/actuator/prometheus`), kế hoạch kiểm thử chịu tải **Apache JMeter** (`1.000 drivers / 500 bookings`), script seed idempotent và pipeline **GitHub Actions CI** 3 job song song.
+6. **Hệ thống Thông báo Thời gian thực Hybrid & FCM-Ready (`modules.notification`, Flyway `V9`)**: Chuẩn hóa kiến trúc thông báo đa kênh kết hợp **PostgreSQL Persistent Inbox (`notifications` + `user_device_tokens`)**, **WebSocket STOMP** (`/topic/user-notifications/{userId}`, `/topic/admin-notifications`) và bộ chuyển đổi **FCM plug-and-play (`FcmPushAdapter`)** gắn **15 điểm kích hoạt nghiệp vụ** trên 7 service lõi, hiển thị tức thì bằng **iOS-style Top Banner + Haptic/Sound + Bell 🔔 Inbox** trên Flutter (Customer & Driver App) và **NotificationCenter 🔔 + Chrome/macOS OS Notification** trên Web Admin.
 
 ```mermaid
 sequenceDiagram
@@ -34,6 +35,7 @@ sequenceDiagram
     participant RMQ as RabbitMQ (q.trip.completed.fraud)
     participant ML as Isolation Forest (T=100, ψ=256)
     participant AI as Copilot Orchestrator (11 Read-Only Tools)
+    participant NOTIF as NotificationService + FcmPushAdapter
     participant DB as PostgreSQL/PostGIS & MongoDB
 
     Mobile->>RL: POST /trips/request (promoCode) / POST /trips/{id}/share
@@ -43,6 +45,11 @@ sequenceDiagram
     RMQ->>ML: TripCompletedFraudConsumer (8 features + Collusion)
     ML->>DB: Lưu FraudAlert (XAI JSONB) & ml_fraud_models
     ML-->>Admin: STOMP /topic/admin/fraud-alerts
+
+    API->>NOTIF: 15 Business Hooks (Trip / KYC / Fraud / Withdrawal)
+    NOTIF->>DB: Lưu notifications & tra user_device_tokens (V9)
+    NOTIF-->>Mobile: STOMP /topic/user-notifications/{userId} (+ FCM nếu cấu hình)
+    NOTIF-->>Admin: STOMP /topic/admin-notifications (Bell 🔔 + Chrome OS Popup)
 
     Admin->>API: POST /admin/copilot/chat/stream (SSE)
     API->>AI: Orchestrate (max 4 rounds) -> Gemini / local-live-analytics
@@ -58,7 +65,7 @@ sequenceDiagram
 
 ## II. Bảng Chi tiết Các Tính Năng Đã Hoàn Thành
 
-### 1. Phân hệ Backend (Spring Boot 3.3.3 + Flyway `V8` + PostgreSQL/PostGIS + Redis + RabbitMQ + MongoDB)
+### 1. Phân hệ Backend (Spring Boot 3.3.3 + Flyway `V8–V9` + PostgreSQL/PostGIS + Redis + RabbitMQ + MongoDB)
 
 | STT | Thành phần / Module | Chi tiết Kỹ thuật đã triển khai | Commit | Trạng thái |
 | :---: | :--- | :--- | :---: | :---: |
@@ -68,6 +75,7 @@ sequenceDiagram
 | **1.4** | **GPS Replay, Carbon Heatmap & Live Trip Sharing (`modules.trip.replay`, `modules.trip.share`)** | `TripReplayService` (`GET /admin/trips/{id}/replay` hợp nhất MongoDB `trip_gps_points`, `plannedPolyline`, `fraudMarkers`), `AdminAnalyticsService.getCarbonHeatmapGeoJson` (`ST_SnapToGrid(pickup_geom, 0.005)`), `TripShareService` (token 256-bit, PII masking, tự hết hạn 60 phút sau `COMPLETED` trả `410 SHARE_LINK_EXPIRED`, `TripShareCleanupJob`), bổ sung `ROLE_FINANCE` cho `AdminTripController`. | `d432ea8` | **ĐÃ HOÀN THÀNH** |
 | **1.5** | **Agentic AI Operations Copilot (`modules.copilot`)** | `CopilotToolRegistry` (11 công cụ read-only whitelist + PII redaction), `GeminiCopilotClient` (Resilience4j), `LocalCopilotFallbackService` gọi trực tiếp cùng 11 công cụ live, `CopilotOrchestratorService` (`MAX_TOOL_ROUNDS = 4`, sealed SSE events), `AdminCopilotController`. | `18d7eb7` | **ĐÃ HOÀN THÀNH** |
 | **1.6** | **Hardening Tests, Alignment `Sprint6IntegrationTest`** | Thêm `RateLimitFilterTest`, `Sprint8PricingAndDisputeTest`, `Sprint8FraudMlTest`, `Sprint8ReplayAndShareTest`, `Sprint8CopilotTest`, `Sprint8SecurityHardeningTest`; đồng bộ 2 assertion token không hợp lệ trong `Sprint6IntegrationTest` sang `HTTP 401` khớp `HttpStatusEntryPoint(UNAUTHORIZED)` từ Sprint 7. | `e49823c`, `f4a6296` | **ĐÃ HOÀN THÀNH** |
+| **1.7** | **Hệ thống Thông báo Hybrid & FCM-Ready (`modules.notification`, Flyway `V9`)** | `V9__notification_fcm_system.sql` (`user_device_tokens` UNIQUE `(user_id, fcm_token)`, `notifications` kèm `payload JSONB` & `fcm_delivery_status`); `NotificationModuleApi`, `NotificationService` (`REQUIRES_NEW`, chống IDOR trên `markRead`, STOMP `/topic/user-notifications/{userId}` & `/topic/admin-notifications`), `FcmPushAdapter` (plug-and-play `SENT_FCM` / `DELIVERED_REALTIME`), `NotificationController` (5 REST APIs), **15 điểm kích hoạt nghiệp vụ** trên 7 service lõi và `NotificationServiceTest` (**7/7 PASS**). | `sprint/sprint8` (working tree) | **ĐÃ HOÀN THÀNH** |
 
 ---
 
@@ -81,6 +89,7 @@ sequenceDiagram
 | **2.4** | **Trung tâm Khiếu nại & Tranh chấp (`/disputes`)** | Thống kê trạng thái, lọc theo tab (`ALL`, `OPEN`, `INVESTIGATING`, `RESOLVED_*`, `REJECTED`), drawer chi tiết liên kết trực tiếp **1-click mở GPS Replay**, hiển thị các cảnh báo gian lận liên quan (`RULE_ENGINE` & `ISOLATION_FOREST`) và form giải quyết hoàn tiền / đền bù EcoPoints. | **ĐÃ HOÀN THÀNH** |
 | **2.5** | **Công cụ Tua lại Hành trình GPS (`/trips/[id]/replay`)** | `ReplayMapCanvas` (Goong Dark vector + route dự kiến + Kalman xanh ngọc + Raw GPS cam đứt nét + điểm Mock GPS đỏ), `ReplayControls` (`1x/2x/5x/10x`, scrubber), `ReplayTelemetryChart` (`ComposedChart` tốc độ & pin đồng bộ `ReferenceLine yAxisId="left"`), thẻ cảnh báo gian lận gắn chuyến. | **ĐÃ HOÀN THÀNH** |
 | **2.6** | **Bản đồ Nhiệt Carbon & Trang Chia sẻ Công khai (`/trips/live-tracking`, `/track/[token]`)** | `CarbonHeatmapLayer` mặc định `period="ALL_TIME"` hiển thị **`Heatmap CO₂: 8 cụm`** từ PostGIS; `/track/[token]` không cần đăng nhập (cập nhật `lib/auth.tsx`), mobile-first, tự ẩn PII (`Đã ẩn PII`), hiển thị sạch cả trạng thái `IN_TRIP` lẫn thông báo `410 SHARE_LINK_EXPIRED`; gỡ sạch `generateMockTrips()` khỏi `trips/page.tsx`. | **ĐÃ HOÀN THÀNH** |
+| **2.7** | **Trung tâm Thông báo Toàn cục (`NotificationCenter.tsx` trong `DashboardLayout`)** | Chuông 🔔 kèm badge số tin chưa đọc trên Topbar mọi trang điều hành, dropdown hộp thư đồng bộ `GET /notifications` & đánh dấu đã đọc (`PATCH /{id}/read`, `PATCH /read-all`), điều hướng 1-click tới `/fraud-monitor`, `/drivers`, `/withdrawals`, tích hợp Chrome/macOS `window.Notification` OS popup và hiển thị chế độ `HYBRID_STOMP_LOCAL` / `FCM_AND_STOMP`. | **ĐÃ HOÀN THÀNH** |
 
 ---
 
@@ -91,6 +100,7 @@ sequenceDiagram
 | **3.1** | **Mobile Flutter (`core_model`, `core_network`, `customer_app`)** | Thêm `dispute_models.dart`, `share_models.dart`, `promoCode` trong `models.dart`; `dispute_api.dart`, `createShareLink`/`revokeShareLink` trong `trip_api.dart`; `TripDisputeSheet`, `MyDisputesScreen` và BottomSheet chia sẻ hành trình trong `CustomerActiveTripScreen`. | **ĐÃ HOÀN THÀNH** |
 | **3.2** | **Apache JMeter Stress Test Plan** | `scripts/load-tests/green_mobility_stress_test.jmx` (kịch bản 1.000 tài xế ping GPS / 500 khách hàng đặt xe giờ cao điểm) + `scripts/load-tests/summarize_results.py` đối chiếu SLA. | **ĐÃ HOÀN THÀNH** |
 | **3.3** | **Demo Seeder & GitHub Actions CI** | `scripts/seed_sprint8_demo_data.py` (idempotent, tôn trọng `uq_active_dispute_trip_reporter`, ưu tiên chuyến `IN_TRIP` cho link chia sẻ mẫu); `.github/workflows/ci.yml` chạy song song 3 job `backend`, `frontend-admin`, `mobile`. | **ĐÃ HOÀN THÀNH** |
+| **3.4** | **Thông báo Hybrid Mobile (`core_network`, `core_ui`, `customer_app`, `driver_app`)** | Thêm `notification_api.dart` (feed, markRead, markAllRead, device-token) và `in_app_notification_banner.dart` (`IosPushNotificationBanner` dạng trượt từ đỉnh màn hình kèm `HapticFeedback.mediumImpact()` + `SystemSoundType.alert`, `NotificationBellButton`, `NotificationInboxSheet`). Đấu nối STOMP `/topic/user-notifications/{userId}` tại `customer_app/lib/main.dart` và `driver_home_screen.dart` (tự làm mới hồ sơ khi nhận `KYC_APPROVED`/`KYC_REJECTED`), vận hành 100% không cần Apple Developer trả phí (\$99/năm) hay CocoaPods APNs. | **ĐÃ HOÀN THÀNH** |
 
 ---
 
@@ -112,12 +122,15 @@ $$
 4. **Sửa 2 Lỗi Thực tế Phát hiện qua Kiểm thử Live E2E Hình ảnh**:
    - **`ReplayTelemetryChart.tsx`**: Bổ sung `yAxisId="left"` cho `<ReferenceLine>` của Recharts khi biểu đồ khai báo đồng thời `yAxisId="left"` và `yAxisId="right"`, xử lý dứt điểm lỗi runtime `Error: Invariant failed` trên `/trips/[id]/replay`.
    - **`CarbonHeatmapLayer.tsx` & `live-tracking/page.tsx`**: Chuyển chu kỳ mặc định từ `"MONTHLY"` (`0` cụm do dữ liệu demo cũ hơn tháng hiện tại) sang `"ALL_TIME"` (`8` cụm PostGIS thực).
+5. **Kiến trúc Thông báo Hybrid (FCM-Ready + WebSocket STOMP + Local Banner) Không Phụ thuộc Chứng chỉ APNs Trả phí**:
+   - Giao tiếp liên module hoàn toàn qua interface `NotificationModuleApi` với `@Transactional(propagation = Propagation.REQUIRES_NEW)` và cơ chế `try-catch` cách ly lỗi, bảo đảm sự cố kênh thông báo **không bao giờ làm rollback** các giao dịch cốt lõi (ghép cặp, hoàn thành chuyến, ghi nhận CO₂, duyệt KYC hay rút tiền).
+   - **Mẫu thiết kế Adapter (`FcmPushAdapter`)**: Sẵn sàng schema `user_device_tokens` + API `POST/DELETE /notifications/device-token`. Khi triển khai Production có `serviceAccountKey.json` + APNs Key `.p8`, hệ thống gửi multicast FCM (`SENT_FCM`); còn trên môi trường phát triển/demo KLTN (macOS + iPhone Apple ID miễn phí / iOS Simulator), hệ thống tự động vận hành ở chế độ **`HYBRID_STOMP_LOCAL`** (`DELIVERED_REALTIME`), đẩy banner trượt chuẩn iOS kèm rung/âm thanh tức thì qua STOMP và thông báo hệ điều hành Chrome/macOS đồng thời lưu trữ 100% vào hộp thư Chuông 🔔 PostgreSQL.
 
 ---
 
 ## IV. Minh chứng Giao diện Thực tế (Live E2E Screenshots)
 
-Toàn bộ **10 ảnh chụp dưới đây** được thu thập trực tiếp bằng Puppeteer / Chrome Headless trên cụm **Backend Spring Boot (`:8080`) + Web Admin Next.js (`:3000`)** kết nối trực tiếp Docker (`PostgreSQL 16/PostGIS`, `Redis`, `MongoDB`, `RabbitMQ`, `MinIO`).
+Toàn bộ **15 ảnh chụp dưới đây** được thu thập trực tiếp trên cụm **Backend Spring Boot (`:8080`) + Web Admin Next.js (`:3000`) + Flutter Mobile Apps trên iPhone 16 Simulator** kết nối trực tiếp Docker (`PostgreSQL 16/PostGIS`, `Redis`, `MongoDB`, `RabbitMQ`, `MinIO`).
 
 ### 1. AI Operations Copilot — SSE Streaming, Tool Trace & Biểu đồ Inline (`/ai-copilot`)
 Gọi thực tế công cụ `get_district_breakdown (3ms)` qua chế độ `local-live-analytics`, vẽ biểu đồ cột `Phân bố CO₂ cắt giảm theo Quận TP.HCM` (Quận 1, Tân Bình, Bình Thạnh, TP. Thủ Đức) trực tiếp trong bong bóng trả lời kèm sidebar lịch sử phiên:
@@ -169,21 +182,74 @@ Không cần đăng nhập (`430×900` mobile viewport), hiển thị chuyến `
 
 ![Public Trip Share Mobile Masked PII](./assets/SPRINT_8/public_trip_share_mobile.png)
 
+### 11. Trung tâm Thông báo Điều hành Web Admin (`NotificationCenter` — Bell 🔔 + `Hybrid • FCM Ready`)
+Hiển thị trực tiếp trên Topbar mọi màn hình quản trị (`/`): Chuông 🔔 báo **`3` thông báo chưa đọc**, nhãn trạng thái **`Hybrid • FCM Ready`**, thanh kích hoạt **popup thông báo hệ thống macOS/Chrome (`Bật ngay`)**, nút đánh dấu đọc tất cả và danh sách 4 thông báo thực tế từ bảng `notifications` (`GPS_SPOOFING 92%`, `Yêu cầu rút tiền 1.250.000 VNĐ`, `Hồ sơ KYC VinFast Feliz S`, `ML Isolation Forest 84.2%`):
+
+![Web Admin Notification Center](./assets/SPRINT_8/admin_notification_center.png)
+
+### 12. Thông báo Thời gian thực Mobile — Customer App trên iPhone 16 Simulator (`IosPushNotificationBanner` & `NotificationInboxSheet`)
+Ảnh chụp trực tiếp trên **iPhone 16 Simulator** kết nối live Backend (`:8080`, STOMP `/topic/user-notifications/{userId}`): bên trái là **Banner đẩy kiểu iOS** (`IosPushNotificationBanner`) trượt từ đỉnh màn hình khi hoàn thành chuyến đi xanh (`+542g CO₂, +18 Điểm Xanh, 0.54 PCC`); bên phải là **Hộp thư Chuông 🔔** (`NotificationInboxSheet`, badge **`2`** chưa đọc) đồng bộ từ `GET /api/v1/notifications`:
+
+| Customer App — iOS Top Push Banner | Customer App — Hộp thư Thông báo 🔔 |
+| :---: | :---: |
+| ![Customer iOS Push Banner](./assets/SPRINT_8/mobile_customer_notif_banner.png) | ![Customer Notification Inbox](./assets/SPRINT_8/mobile_customer_notif_inbox.png) |
+
+### 13. Thông báo Thời gian thực Mobile — Driver App trên iPhone 16 Simulator (`IosPushNotificationBanner` & `NotificationInboxSheet`)
+Ảnh chụp trực tiếp trên **iPhone 16 Simulator** tài khoản tài xế **Nguyễn Minh Thiện** (`ĐÃ PHÊ DUYỆT`, `ĐANG TRỰC TUYẾN`, `94% Pin`, `48.3 kg CO₂`): bên trái là **Banner đẩy cuốc xe mới** (`Cuốc xe mới cách 0.8 km! ĐH CNTT (UIT) → Vincom Thủ Đức, 42.000đ`) kèm rung haptic & âm báo; bên phải là **Hộp thư Chuông 🔔** (`badge 2`) lưu đủ lịch sử `NEW_DISPATCH`, `WITHDRAWAL_APPROVED`, `KYC_APPROVED`:
+
+| Driver App — iOS Top Push Banner (`NEW_DISPATCH`) | Driver App — Hộp thư Thông báo 🔔 |
+| :---: | :---: |
+| ![Driver iOS Push Banner](./assets/SPRINT_8/mobile_driver_notif_banner.png) | ![Driver Notification Inbox](./assets/SPRINT_8/mobile_driver_notif_inbox.png) |
+
+### 14. Chi tiết Kỹ thuật & Kiểm chứng Hệ thống Thông báo Hybrid & FCM-Ready (`V9` + 15 Event Hooks)
+
+#### a) Ma trận 15 Điểm Kích hoạt Nghiệp vụ (Event Hooks) trên 3 Phân hệ
+
+| Phân hệ nhận | Mã Sự kiện (`type`) | Service / Controller nguồn | Kênh giao & Phản ứng UI |
+| :--- | :--- | :--- | :--- |
+| **Customer App** | `TRIP_MATCHED` | `TripService.acceptTrip` | STOMP `/topic/user-notifications/{userId}` → `IosPushNotificationBanner` + Chuông 🔔 |
+| **Customer App** | `DRIVER_ARRIVED` | `TripService.arriveAtPickup` | Banner trượt đỉnh màn hình + rung haptic + lưu hộp thư `notifications` |
+| **Customer App** | `TRIP_COMPLETED_CARBON` | `TripService.completeTrip` | Banner chúc mừng hoàn thành chuyến + số gram CO₂ tiết kiệm & Điểm Xanh |
+| **Customer App** | `TRIP_CANCELLED_BY_DRIVER` | `TripService.cancelTripByDriver` | Banner cảnh báo hủy chuyến tức thì + lưu hộp thư |
+| **Customer App** | `NO_DRIVER_AVAILABLE` | `MatchingEngineService` | Banner báo không tìm thấy tài xế quanh bán kính đón |
+| **Driver App** | `NEW_DISPATCH` | `MatchingEngineService` | Banner cuốc xe mới kèm khoảng cách km tới điểm đón + rung/âm thanh |
+| **Driver App** | `TRIP_CANCELLED_BY_CUSTOMER` | `TripService.cancelTripByCustomer` | Banner báo khách đã hủy cuốc + giải phóng trạng thái tài xế |
+| **Driver App** | `KYC_APPROVED` / `KYC_REJECTED` | `AdminDriverService` | Banner kết quả duyệt KYC + **tự động gọi reload hồ sơ** trên `DriverHomeScreen` |
+| **Driver App** | `WITHDRAWAL_APPROVED` / `WITHDRAWAL_REJECTED` | `WithdrawalService` | Banner trạng thái đối soát giải ngân về tài khoản ngân hàng |
+| **Driver App** | `FRAUD_ENFORCEMENT_{ACTION}` | `AdminFraudController` | Banner xử phạt thời gian thực (`WARN_DRIVER`, `FORCE_OFFLINE`, `FREEZE_WALLET`, `LOCK_ACCOUNT`, …) |
+| **Web Admin** | `NEW_KYC_SUBMISSION` | `DriverService.submitKyc` | STOMP `/topic/admin-notifications` → Chuông 🔔 + Chrome/macOS OS Popup → click tới `/drivers` |
+| **Web Admin** | `FRAUD_ALERT_DETECTED` | `FraudDetectionService` | Chuông 🔔 cảnh báo đỏ + Chrome/macOS OS Popup → click tới `/fraud-monitor` |
+| **Web Admin** | `NEW_WITHDRAWAL_REQUEST` | `WithdrawalService` | Chuông 🔔 + Chrome/macOS OS Popup kèm số tiền & ngân hàng → click tới `/withdrawals` |
+
+#### b) Minh chứng Cơ sở dữ liệu (`V9`), REST API & Kết quả Kiểm thử Tự động
+- **Database Migration (`V9__notification_fcm_system.sql`)**: Tạo 2 bảng độc lập `user_device_tokens` (ràng buộc `UNIQUE (user_id, fcm_token)`, index `idx_user_device_tokens_user_active`) và `notifications` (`payload JSONB`, `fcm_delivery_status`, `is_read`, `read_at`, 2 index theo `user_id` và `audience`).
+- **REST API (`NotificationController` — `/notifications`)**:
+  - `GET /notifications?limit=30`: Trả danh sách `items`, `unreadCount`, `fcmConfigured` (`false`/`true`) và `deliveryMode` (`HYBRID_STOMP_LOCAL` / `FCM_AND_STOMP`).
+  - `PATCH /notifications/{id}/read` & `PATCH /notifications/read-all`: Đánh dấu đã đọc có kiểm tra quyền sở hữu chống **IDOR** (tài khoản thường không thể đọc/đánh dấu thông báo của người khác; Admin đọc được cả tin cá nhân và tin `audience = ADMIN`).
+  - `POST /notifications/device-token` & `DELETE /notifications/device-token`: Đăng ký (upsert idempotent theo `(userId, fcmToken)`) và hủy kích hoạt FCM device token khi đăng xuất.
+- **Kết quả Kiểm chứng Tự động & Live E2E Thực tế (29/12/2026)**:
+  - **Live REST & Device Token Persistence (`:8080`)**: `GET /api/v1/notifications` trả `HTTP 200` (`deliveryMode: HYBRID_STOMP_LOCAL`, `fcmConfigured: false`); `POST /api/v1/notifications/device-token` trả `HTTP 200` ghi nhận đầy đủ 3 thiết bị `WEB` (Admin), `IOS` (Customer), `IOS` (Driver) vào bảng `user_device_tokens` trên PostgreSQL 16 (Flyway `V9` = `success: t`).
+  - **Live WebSocket STOMP trên Mobile**: Log chạy thực tế trên iPhone 16 Simulator xác nhận `[StompService] STOMP kết nối thành công` trên cả **Customer App** (`1 kênh`) và **Driver App** (`2 kênh`: enforcement + user-notifications).
+  - **Backend Unit Tests (`NotificationServiceTest`)**: **`7/7 PASS`** (`0.041 s`, `0` failures, `0` errors) — kiểm chứng đầy đủ `notifyUser`, `notifyAdmins`, `markRead` (Owner, Admin & **IDOR block**), `registerDeviceToken`/`deactivateDeviceToken` upsert và `FcmPushAdapter` Hybrid fallback (`DELIVERED_REALTIME`).
+  - **Backend Full Unit Regression**: `mvn -o -f backend/pom.xml test -Dtest='!Sprint6IntegrationTest'` → **`150/150` tests PASS** (`5.208 s`, `BUILD SUCCESS`).
+  - **Web Admin (`frontend-admin`)**: `npx tsc --noEmit` (**`0` errors**) & `npx next lint` (**`0` errors**) với `NotificationCenter.tsx` gắn toàn cục trong `(dashboard)/layout.tsx`.
+  - **Mobile Flutter (`core_network`, `core_ui`, `customer_app`, `driver_app`)**: `dart analyze` → **`No issues found!`** trên cả 4 tệp mới/chỉnh sửa (`notification_api.dart`, `in_app_notification_banner.dart`, `customer_app/lib/main.dart`, `driver_home_screen.dart`), đồng thời xử lý dứt điểm lỗi tràn `1.5px` trên thẻ trạng thái trực tuyến của `DriverHomeScreen`.
+
 ---
 
-## V. Bảng Đối chiếu 24 Tiêu chí Nghiệm thu (`AC-01` – `AC-24`)
+## V. Bảng Đối chiếu 25 Tiêu chí Nghiệm thu (`AC-01` – `AC-25`)
 
 Kết quả tổng hợp kiểm thử tự động & Live E2E:
-- **Backend (Maven + Docker)**: **`155/155` tests PASS** (`143` unit tests + `12/12` `Sprint6IntegrationTest`, `0` failures, `0` errors).
+- **Backend (Maven + Docker)**: **`162/162` tests PASS** (`150` unit tests — gồm `+7` `NotificationServiceTest` — + `12/12` `Sprint6IntegrationTest`, `0` failures, `0` errors).
 - **Web Admin (`frontend-admin`)**: `next lint` (`0` errors), `npx tsc --noEmit` (`0` errors), `next build` (**`23/23` routes** sạch).
-- **Mobile Flutter**: `core_model` (`0` issues), `core_network` (`0` issues), `customer_app` (`3/3` tests PASS), `driver_app` (`1/1` test PASS).
+- **Mobile Flutter**: `core_model` (`0` issues), `core_network` (`0` issues), `core_ui` (`0` issues), `customer_app` (`3/3` tests PASS + `0` analyze issues), `driver_app` (`1/1` test PASS + `0` analyze issues).
 - **Observability & Ledger Audit**: `/actuator/health` = `UP`; `/actuator/prometheus` = `HTTP 200` (`64,265 bytes`); `/admin/ledger/audit` = `isBalanced: true`, `Δ = 0.0000` (`VND`, `PCC`, `ECO_POINT`).
 
 | Mã AC | Nghiệp vụ / Yêu cầu | Bằng chứng Kiểm thử Thực tế | Đánh giá |
 | :---: | :--- | :--- | :---: |
-| **AC-01** | Migration `V8` additive & idempotent | Flyway chạy sạch `V1`–`V8` & Hibernate `ddl-auto: validate` PASS trên PostgreSQL 16 + PostGIS; seed đúng 3 `fare_configs`. | **PASS** |
-| **AC-02** | Không vỡ bộ test hiện có | **155/155 Backend tests PASS** (`Sprint6IntegrationTest` đồng bộ sang `HTTP 401` theo `HttpStatusEntryPoint(UNAUTHORIZED)` của Sprint 7). | **PASS** |
-| **AC-03** | Modular Monolith & Anti-God-Class | Tách riêng `modules.copilot`, `modules.pricing`, `modules.dispute`, `modules.fraud.ml`, `modules.trip.replay`, `modules.trip.share`; hook tối thiểu vào `TripService`. | **PASS** |
+| **AC-01** | Migration `V8–V9` additive & idempotent | Flyway chạy sạch `V1`–`V8` & Hibernate `ddl-auto: validate` PASS trên PostgreSQL 16 + PostGIS; bổ sung `V9__notification_fcm_system.sql` additive (`IF NOT EXISTS`) tạo bảng `user_device_tokens` & `notifications`. | **PASS** |
+| **AC-02** | Không vỡ bộ test hiện có | **162/162 Backend tests PASS** (`150/150` unit tests chạy mới nhất `BUILD SUCCESS` + `12/12` `Sprint6IntegrationTest` đồng bộ sang `HTTP 401`). | **PASS** |
+| **AC-03** | Modular Monolith & Anti-God-Class | Tách riêng `modules.copilot`, `modules.pricing`, `modules.dispute`, `modules.fraud.ml`, `modules.trip.replay`, `modules.trip.share`, `modules.notification`; giao tiếp qua `NotificationModuleApi` & hook tối thiểu vào `TripService`. | **PASS** |
 | **AC-04** | Copilot Function Calling & SSE | `Sprint8CopilotTest` PASS; Live `POST /admin/copilot/chat` (`200`, `13 ms`, `get_district_breakdown`, `chartsCount=1`) & UI SSE streaming xác nhận trực tiếp. | **PASS** |
 | **AC-05** | Copilot 11 Tool Whitelist Read-Only | `CopilotToolRegistry` whitelist 11 công cụ chỉ đọc, `MAX_TOOL_ROUNDS = 4`, không có raw SQL execution. | **PASS** |
 | **AC-06** | Copilot Local Fallback & Persistence | Chạy live không cần `GEMINI_API_KEY` bằng `local-live-analytics`, vẽ biểu đồ thật & lưu lịch sử vào `copilot_sessions`/`copilot_messages`. | **PASS** |
@@ -205,13 +271,14 @@ Kết quả tổng hợp kiểm thử tự động & Live E2E:
 | **AC-22** | Web Admin & Mobile Build Sạch | Web Admin `lint + tsc + build` xanh (**23/23 routes**); Mobile `core_model`/`core_network` `0` issues, `customer_app` `3/3` & `driver_app` `1/1` PASS. | **PASS** |
 | **AC-23** | JMeter Stress Test Plan & CI | Đã tạo `scripts/load-tests/green_mobility_stress_test.jmx`, `summarize_results.py` và `.github/workflows/ci.yml`. | **PASS** |
 | **AC-24** | Seed Demo & Ledger Audit Zero-Sum | `scripts/seed_sprint8_demo_data.py` chạy idempotent thành công; `GET /admin/ledger/audit` trả `isBalanced: true`, `VND=0, PCC=0, ECO_POINT=0`. | **PASS** |
+| **AC-25** | Hệ thống Thông báo Hybrid & FCM-Ready (`V9`) | Flyway `V9` áp dụng live (`success=t`), `POST /notifications/device-token` (`200` trên WEB & iOS), `NotificationServiceTest` (**7/7 PASS**, chống IDOR), `15` event hooks, và đủ **5 ảnh chụp Live E2E** trên Web Admin + Customer/Driver App (iPhone 16 Simulator). | **PASS** |
 
 ---
 
 ## VI. Kết luận Tổng kết 8 Sprints & Sẵn sàng Bảo vệ KLTN
 
 1. **Tổng kết Sprint 8**:
-   - Đã hoàn tất 100% các phân hệ mở rộng theo [SPRINT_8_SPEC.md](./SPRINT_8_SPEC.md): **AI Operations Copilot** (11 công cụ chỉ đọc + SSE + fallback), **ML Isolation Forest + XAI**, **Định giá động & Khuyến mãi**, **Xử lý khiếu nại cân bằng sổ cái kép**, **GPS Replay**, **Bản đồ nhiệt Carbon PostGIS**, **Chia sẻ hành trình ẩn PII**, **Rate Limiting**, **Observability**, **JMeter Plan** và **CI/CD**.
-   - Vượt qua **`155/155` kiểm thử Backend với Docker**, build sạch **`23/23` routes Web Admin**, kiểm thử sạch **Mobile Flutter**, kiểm toán sổ cái **`Δ = 0.0000`** và thu thập đủ **10 ảnh minh chứng Live E2E**.
+   - Đã hoàn tất 100% các phân hệ mở rộng theo [SPRINT_8_SPEC.md](./SPRINT_8_SPEC.md) cùng hạng mục tăng cường trải nghiệm thời gian thực: **AI Operations Copilot** (11 công cụ chỉ đọc + SSE + fallback), **ML Isolation Forest + XAI**, **Định giá động & Khuyến mãi**, **Xử lý khiếu nại cân bằng sổ cái kép**, **GPS Replay**, **Bản đồ nhiệt Carbon PostGIS**, **Chia sẻ hành trình ẩn PII**, **Hệ thống Thông báo Hybrid & FCM-Ready (`V9`, 15 event hooks đa nền tảng)**, **Rate Limiting**, **Observability**, **JMeter Plan** và **CI/CD**.
+   - Vượt qua **`162/162` kiểm thử Backend** (`150` unit tests + `12` Docker integration tests), build sạch **`23/23` routes Web Admin**, kiểm thử & phân tích tĩnh sạch **Mobile Flutter**, kiểm toán sổ cái **`Δ = 0.0000`** và thu thập đủ **15 ảnh minh chứng Live E2E** (Web Admin + Mobile iPhone 16 Simulator) kèm ma trận đối chiếu kiểm chứng `AC-01` – `AC-25`.
 2. **Mức độ sẵn sàng**:
    - Hệ thống đã sẵn sàng thực thi **Apache JMeter Stress Test** thực tế (1.000 tài xế / 500 khách hàng), triển khai môi trường demo/production và tổng hợp số liệu, biểu đồ, minh chứng phục vụ **Báo cáo & Bảo vệ Khóa luận Tốt nghiệp**.

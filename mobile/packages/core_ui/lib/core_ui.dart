@@ -9,6 +9,7 @@ export 'src/widgets/status_badge.dart';
 export 'src/widgets/document_picker_tile.dart';
 export 'src/widgets/green_swipe_button.dart';
 export 'src/widgets/confetti_celebration.dart';
+export 'src/widgets/in_app_notification_banner.dart';
 export 'src/utils/formatters.dart';
 
 class GreenColors {

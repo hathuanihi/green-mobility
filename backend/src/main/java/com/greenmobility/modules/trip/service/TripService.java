@@ -146,6 +146,9 @@ public class TripService {
     private TripDemoSimulationService tripDemoSimulationService;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.greenmobility.modules.notification.api.NotificationModuleApi notificationModuleApi;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.greenmobility.modules.incentive.api.IncentiveModuleApi incentiveModuleApi;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -395,6 +398,19 @@ public class TripService {
         updateDto.setCancelledBy(trip.getCancelledBy());
         messagingTemplate.convertAndSend("/topic/trip/" + tripId, updateDto);
 
+        if (notificationModuleApi != null && "CUSTOMER".equals(trip.getCancelledBy()) && trip.getDriverId() != null) {
+            driverProfileRepository.findById(trip.getDriverId()).ifPresent(dp ->
+                    notificationModuleApi.notifyUser(
+                            dp.getUserId(),
+                            "TRIP_CANCELLED_BY_CUSTOMER",
+                            "Khách hàng đã hủy cuốc #" + trip.getTripCode(),
+                            "Lý do: " + (trip.getCancelReason() != null ? trip.getCancelReason() : "Khách hàng hủy")
+                                    + ". Bạn đã sẵn sàng nhận cuốc mới.",
+                            Map.of("tripId", tripId.toString(), "tripCode", trip.getTripCode())
+                    )
+            );
+        }
+
         return mapToTripResponse(savedTrip);
     }
 
@@ -494,6 +510,18 @@ public class TripService {
                 "Đã tìm thấy tài xế xe điện! Tài xế đang trên đường đến đón bạn.",
                 driverSummary);
         messagingTemplate.convertAndSend("/topic/trip/" + tripId, statusUpdate);
+
+        if (notificationModuleApi != null) {
+            String plate = vehicle != null ? vehicle.getLicensePlate() : "";
+            String dName = driverSummary != null && driverSummary.getFullName() != null ? driverSummary.getFullName() : "Tài xế xe điện";
+            notificationModuleApi.notifyUser(
+                    trip.getCustomerId(),
+                    "TRIP_MATCHED",
+                    "Đã tìm thấy tài xế xe điện!",
+                    String.format("%s (%s) đã nhận chuyến #%s và đang đến đón bạn.", dName, plate, savedTrip.getTripCode()),
+                    Map.of("tripId", tripId.toString(), "tripCode", savedTrip.getTripCode())
+            );
+        }
 
         // Build driver response
         DriverTripResponseDto response = new DriverTripResponseDto();
@@ -911,6 +939,16 @@ public class TripService {
         wsPayload.put("timestamp", Instant.now());
         messagingTemplate.convertAndSend("/topic/trip/" + tripId, wsPayload);
 
+        if (notificationModuleApi != null) {
+            notificationModuleApi.notifyUser(
+                    trip.getCustomerId(),
+                    "DRIVER_ARRIVED",
+                    "Tài xế đã đến điểm đón!",
+                    "Tài xế đang chờ bạn tại " + trip.getPickupAddress() + ". Vui lòng ra xe trong vòng 5 phút.",
+                    Map.of("tripId", tripId.toString(), "tripCode", trip.getTripCode())
+            );
+        }
+
         log.info("Driver {} arrived at pickup for trip {}", driverId, tripId);
 
         return new DriverArriveResponseDto(
@@ -1208,6 +1246,19 @@ public class TripService {
         wsPayload.put("tripSummary", summaryDetail);
         wsPayload.put("driverEarnings", earningsDetail);
         wsPayload.put("completedAt", completedAt);
+
+        if (notificationModuleApi != null) {
+            double pcc = co2SavedGrams != null ? co2SavedGrams.doubleValue() / 1000.0 : 0.0;
+            int ecoPts = co2SavedGrams != null ? (int) Math.floor(co2SavedGrams.doubleValue() / 100.0) : 0;
+            notificationModuleApi.notifyUser(
+                    trip.getCustomerId(),
+                    "TRIP_COMPLETED_CARBON",
+                    "Hoàn thành chuyến đi xanh #" + savedTrip.getTripCode() + "!",
+                    String.format("Bạn vừa cắt giảm %.1fg CO₂ (+%.3f PCC, +%d EcoPoints). Mở Chứng nhận Xanh ngay!",
+                            co2SavedGrams != null ? co2SavedGrams.doubleValue() : 0.0, pcc, ecoPts),
+                    Map.of("tripId", tripId.toString(), "tripCode", savedTrip.getTripCode())
+            );
+        }
         wsPayload.put("timestamp", Instant.now());
         messagingTemplate.convertAndSend("/topic/trip/" + tripId, wsPayload);
 
@@ -1308,6 +1359,17 @@ public class TripService {
         updateDto.setMessage("Chuyến đi đã bị hủy bởi tài xế: " + trip.getCancelReason());
         updateDto.setCancelledBy("DRIVER");
         messagingTemplate.convertAndSend("/topic/trip/" + tripId, updateDto);
+
+        if (notificationModuleApi != null) {
+            notificationModuleApi.notifyUser(
+                    trip.getCustomerId(),
+                    "TRIP_CANCELLED_BY_DRIVER",
+                    "Chuyến #" + trip.getTripCode() + " đã bị tài xế hủy",
+                    "Lý do: " + (trip.getCancelReason() != null ? trip.getCancelReason() : "Tài xế hủy cuốc")
+                            + ". Bạn có thể đặt lại xe điện khác ngay.",
+                    Map.of("tripId", tripId.toString(), "tripCode", trip.getTripCode())
+            );
+        }
 
         log.info("Driver {} cancelled trip {}: {}", driverId, tripId, reason);
 

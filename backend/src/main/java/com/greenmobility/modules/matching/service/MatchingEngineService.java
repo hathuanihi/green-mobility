@@ -59,6 +59,9 @@ public class MatchingEngineService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.greenmobility.modules.incentive.api.IncentiveModuleApi incentiveModuleApi;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.greenmobility.modules.notification.api.NotificationModuleApi notificationModuleApi;
+
     public MatchingEngineService(DriverGeoRedisRepository driverGeoRepository,
                                  DriverProfileRepository driverProfileRepository,
                                  VehicleRepository vehicleRepository,
@@ -231,6 +234,16 @@ public class MatchingEngineService {
             cancelDto.setMessage("Không tìm thấy tài xế xe điện xung quanh điểm đón. Vui lòng thử lại sau ít phút!");
             cancelDto.setCancelledBy("SYSTEM");
             messagingTemplate.convertAndSend("/topic/trip/" + tripId, cancelDto);
+
+            if (notificationModuleApi != null) {
+                notificationModuleApi.notifyUser(
+                        finalCheck.getCustomerId(),
+                        "NO_DRIVER_AVAILABLE",
+                        "Không tìm thấy tài xế quanh điểm đón",
+                        "Chưa có tài xế xe điện đủ điều kiện quanh " + finalCheck.getPickupAddress() + ". Vui lòng thử lại sau ít phút!",
+                        Map.of("tripId", tripId.toString(), "tripCode", finalCheck.getTripCode())
+                );
+            }
         }
     }
 
@@ -318,6 +331,18 @@ public class MatchingEngineService {
         driverProfileRepository.findById(candidate.driverId).ifPresent(p -> {
             if (p.getUserId() != null) {
                 messagingTemplate.convertAndSendToUser(p.getUserId().toString(), "/queue/ride-dispatch", dto);
+                if (notificationModuleApi != null) {
+                    notificationModuleApi.notifyUser(
+                            p.getUserId(),
+                            "NEW_DISPATCH",
+                            "Cuốc xe mới cách " + dto.getDistanceToPickupKm() + " km!",
+                            String.format("Đón tại %s • Thu nhập dự kiến %s VNĐ (%ds để nhận).",
+                                    trip.getPickupAddress(),
+                                    netIncome != null ? netIncome.toPlainString() : "0",
+                                    countdownSeconds),
+                            Map.of("tripId", trip.getId().toString(), "tripCode", trip.getTripCode())
+                    );
+                }
             }
         });
     }

@@ -92,6 +92,12 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen>
   late final CarbonApi _carbonApi;
   late final GamificationApi _gamificationApi;
   late final ReportApi _reportApi;
+  late final NotificationApi _notificationApi;
+  final StompService _notifStomp = StompService();
+  StreamSubscription<Map<String, dynamic>>? _notifSub;
+  String? _subscribedNotifUserId;
+  List<AppNotificationModel> _notifications = [];
+  int _unreadNotifCount = 0;
 
   UserCarbonSummaryModel? _carbonSummary;
   IncentiveSummaryModel? _incentiveSummary;
@@ -110,7 +116,9 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen>
     _carbonApi = CarbonApi(apiClient: apiClient);
     _gamificationApi = GamificationApi(apiClient: apiClient);
     _reportApi = ReportApi(apiClient: apiClient);
+    _notificationApi = NotificationApi(apiClient: apiClient);
     _loadDashboard();
+    _loadNotifications();
   }
 
   @override
@@ -133,10 +141,87 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen>
 
   @override
   void dispose() {
+    _notifSub?.cancel();
+    _notifStomp.disconnect();
     _activeTripWatchTimer?.cancel();
     customerRouteObserver.unsubscribe(this);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  Future<void> _loadNotifications() async {
+    try {
+      final feed = await _notificationApi.fetchFeed();
+      if (!mounted) return;
+      setState(() {
+        _notifications = feed.items;
+        _unreadNotifCount = feed.unreadCount;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _ensureNotificationStompConnected(String? userId) async {
+    if (userId == null || userId.isEmpty || _subscribedNotifUserId == userId) return;
+    _subscribedNotifUserId = userId;
+    try {
+      final token = await widget.tripRepository.tripApi.apiClient.tokenStorage.getToken();
+      if (token == null || token.isEmpty || !mounted) return;
+      _notifStomp.connect(ApiClient.defaultWsUrl, token);
+      await _notifSub?.cancel();
+      _notifSub = _notifStomp.subscribe('/topic/user-notifications/$userId').listen((data) {
+        if (!mounted) return;
+        final item = AppNotificationModel.fromJson(data);
+        setState(() {
+          _notifications = [item, ..._notifications.where((e) => e.id != item.id)];
+          _unreadNotifCount++;
+        });
+        IosPushNotificationBanner.show(
+          context,
+          title: item.title,
+          body: item.body,
+          type: item.type,
+          onTap: _openNotificationInbox,
+        );
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _openNotificationInbox() async {
+    await _loadNotifications();
+    if (!mounted) return;
+    await NotificationInboxSheet.show(
+      context,
+      items: _notifications
+          .map((n) => NotificationTileData(
+                id: n.id,
+                type: n.type,
+                title: n.title,
+                body: n.body,
+                read: n.read,
+                createdAt: n.createdAt,
+              ))
+          .toList(),
+      onMarkAllRead: () async {
+        await _notificationApi.markAllRead();
+        if (mounted) {
+          setState(() {
+            _notifications = _notifications.map((e) => e.copyWith(read: true)).toList();
+            _unreadNotifCount = 0;
+          });
+        }
+      },
+      onMarkRead: (id) async {
+        await _notificationApi.markRead(id);
+        if (mounted) {
+          setState(() {
+            _notifications = _notifications
+                .map((e) => e.id == id ? e.copyWith(read: true) : e)
+                .toList();
+            _unreadNotifCount = _notifications.where((e) => !e.read).length;
+          });
+        }
+      },
+    );
   }
 
   void _syncActiveTripWatcher(bool hasActive) {
@@ -188,11 +273,13 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen>
         _incentiveApi.getSummary(),
       ]);
       if (mounted) {
+        final profile = res[0] as UserProfile;
         setState(() {
-          _profile = res[0] as UserProfile;
+          _profile = profile;
           _carbonSummary = res[1] as UserCarbonSummaryModel;
           _incentiveSummary = res[2] as IncentiveSummaryModel;
         });
+        _ensureNotificationStompConnected(profile.id);
       }
     } catch (_) {}
   }
@@ -305,6 +392,10 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen>
         backgroundColor: GreenColors.backgroundDark,
         title: const Text('Green Mobility', style: TextStyle(fontWeight: FontWeight.bold)),
         actions: [
+          NotificationBellButton(
+            unreadCount: _unreadNotifCount,
+            onPressed: _openNotificationInbox,
+          ),
           IconButton(icon: const Icon(Icons.refresh_rounded), onPressed: _loadDashboard),
         ],
       ),

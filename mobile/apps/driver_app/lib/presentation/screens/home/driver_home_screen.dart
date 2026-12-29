@@ -29,22 +29,30 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
   LocationPingService? _locationPingService;
   final StompService _enforcementStomp = StompService();
   StreamSubscription<Map<String, dynamic>>? _enforcementSub;
+  StreamSubscription<Map<String, dynamic>>? _userNotifSub;
   String? _subscribedDriverId;
+  String? _subscribedUserId;
   bool _enforcementDialogShowing = false;
+  late final NotificationApi _notificationApi;
+  List<AppNotificationModel> _notifications = [];
+  int _unreadNotifCount = 0;
   TripModel? _activeTrip;
 
   @override
   void initState() {
     super.initState();
     final driverRepo = context.read<DriverRepository>();
+    _notificationApi = NotificationApi(apiClient: driverRepo.driverApi.apiClient);
     _locationPingService = LocationPingService(driverRepository: driverRepo);
     _locationPingService!.incomingDispatchNotifier.addListener(_onIncomingDispatchChanged);
     final driverCubit = context.read<DriverCubit>();
     if (driverCubit.state is DriverLoaded) {
-      _ensureEnforcementSubscribed((driverCubit.state as DriverLoaded).profile.driverId);
+      final loaded = (driverCubit.state as DriverLoaded).profile;
+      _ensureEnforcementSubscribed(loaded.driverId, loaded.userId);
     }
     driverCubit.loadProfile();
     _loadActiveTrip();
+    _loadNotifications();
   }
 
   Future<void> _loadActiveTrip() async {
@@ -104,27 +112,107 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
   @override
   void dispose() {
     _enforcementSub?.cancel();
+    _userNotifSub?.cancel();
     _enforcementStomp.disconnect();
     _locationPingService?.incomingDispatchNotifier.removeListener(_onIncomingDispatchChanged);
     _locationPingService?.dispose();
     super.dispose();
   }
 
-  Future<void> _ensureEnforcementSubscribed(String? driverId) async {
-    if (driverId == null || driverId.isEmpty || _subscribedDriverId == driverId) return;
-    _subscribedDriverId = driverId;
+  Future<void> _loadNotifications() async {
+    try {
+      final feed = await _notificationApi.fetchFeed();
+      if (!mounted) return;
+      setState(() {
+        _notifications = feed.items;
+        _unreadNotifCount = feed.unreadCount;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _openNotificationInbox() async {
+    await _loadNotifications();
+    if (!mounted) return;
+    await NotificationInboxSheet.show(
+      context,
+      items: _notifications
+          .map((n) => NotificationTileData(
+                id: n.id,
+                type: n.type,
+                title: n.title,
+                body: n.body,
+                read: n.read,
+                createdAt: n.createdAt,
+              ))
+          .toList(),
+      onMarkAllRead: () async {
+        await _notificationApi.markAllRead();
+        if (mounted) {
+          setState(() {
+            _notifications = _notifications.map((e) => e.copyWith(read: true)).toList();
+            _unreadNotifCount = 0;
+          });
+        }
+      },
+      onMarkRead: (id) async {
+        await _notificationApi.markRead(id);
+        if (mounted) {
+          setState(() {
+            _notifications = _notifications
+                .map((e) => e.id == id ? e.copyWith(read: true) : e)
+                .toList();
+            _unreadNotifCount = _notifications.where((e) => !e.read).length;
+          });
+        }
+      },
+    );
+  }
+
+  Future<void> _ensureEnforcementSubscribed(String? driverId, [String? userId]) async {
     try {
       final apiClient = context.read<DriverRepository>().driverApi.apiClient;
       final token = await apiClient.tokenStorage.getToken();
       if (token == null || token.isEmpty || !mounted) return;
       _enforcementStomp.connect(ApiClient.defaultWsUrl, token);
-      await _enforcementSub?.cancel();
-      _enforcementSub = _enforcementStomp
-          .subscribe('/topic/driver-enforcement/$driverId')
-          .listen((data) {
-        if (!mounted) return;
-        _handleEnforcementEvent(data);
-      });
+
+      if (driverId != null && driverId.isNotEmpty && _subscribedDriverId != driverId) {
+        _subscribedDriverId = driverId;
+        await _enforcementSub?.cancel();
+        _enforcementSub = _enforcementStomp
+            .subscribe('/topic/driver-enforcement/$driverId')
+            .listen((data) {
+          if (!mounted) return;
+          _handleEnforcementEvent(data);
+        });
+      }
+
+      if (userId != null && userId.isNotEmpty && _subscribedUserId != userId) {
+        _subscribedUserId = userId;
+        await _userNotifSub?.cancel();
+        _userNotifSub = _enforcementStomp
+            .subscribe('/topic/user-notifications/$userId')
+            .listen((data) {
+          if (!mounted) return;
+          final item = AppNotificationModel.fromJson(data);
+          setState(() {
+            _notifications = [item, ..._notifications.where((e) => e.id != item.id)];
+            _unreadNotifCount++;
+          });
+          if (item.type == 'KYC_APPROVED' || item.type == 'KYC_REJECTED') {
+            context.read<DriverCubit>().loadProfile();
+          }
+          // Tránh trùng popup đỏ khi đang bật dialog chế tài ACCOUNT_LOCKED
+          if (!item.type.startsWith('FRAUD_ENFORCEMENT')) {
+            IosPushNotificationBanner.show(
+              context,
+              title: item.title,
+              body: item.body,
+              type: item.type,
+              onTap: _openNotificationInbox,
+            );
+          }
+        });
+      }
     } catch (_) {}
   }
 
@@ -415,7 +503,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
     return BlocConsumer<DriverCubit, DriverState>(
       listener: (context, state) {
         if (state is DriverLoaded) {
-          _ensureEnforcementSubscribed(state.profile.driverId);
+          _ensureEnforcementSubscribed(state.profile.driverId, state.profile.userId);
           if (state.profile.isActiveShift && _locationPingService != null && !_locationPingService!.isRunning) {
             _locationPingService!.start();
           }
@@ -479,8 +567,12 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
               ],
             ),
             actions: [
+              NotificationBellButton(
+                unreadCount: _unreadNotifCount,
+                onPressed: _openNotificationInbox,
+              ),
               Padding(
-                padding: const EdgeInsets.only(right: 8.0),
+                padding: const EdgeInsets.only(right: 4.0),
                 child: StatusBadge(status: kycStatus),
               ),
               IconButton(
@@ -601,12 +693,15 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                                       ),
                                     ),
                                     SizedBox(width: 10),
-                                    Text(
-                                      'Đang sẵn sàng đón khách & chờ điều phối...',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                        color: GreenColors.primaryEmerald,
+                                    Flexible(
+                                      child: Text(
+                                        'Đang sẵn sàng đón khách & chờ điều phối...',
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: GreenColors.primaryEmerald,
+                                        ),
                                       ),
                                     ),
                                   ],

@@ -28,6 +28,9 @@ public class AdminDriverService {
     private final UserPublicService userPublicService;
     private final FaceVerificationLogRepository faceVerificationLogRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.greenmobility.modules.notification.api.NotificationModuleApi notificationModuleApi;
+
     public AdminDriverService(
             DriverProfileRepository driverProfileRepository,
             VehicleRepository vehicleRepository,
@@ -119,6 +122,16 @@ public class AdminDriverService {
             vehicleRepository.save(vehicle);
         });
 
+        if (notificationModuleApi != null) {
+            notificationModuleApi.notifyUser(
+                    profile.getUserId(),
+                    "KYC_APPROVED",
+                    "Hồ sơ KYC của bạn đã được phê duyệt!",
+                    "Chúc mừng! Phương tiện xe điện của bạn đã đạt chuẩn kiểm định. Bạn có thể xác thực khuôn mặt để bật ca nhận chuyến ngay.",
+                    Map.of("driverId", profile.getId().toString())
+            );
+        }
+
         return new AdminKycActionResponse(profile.getId(), KycStatus.APPROVED.name());
     }
 
@@ -136,6 +149,16 @@ public class AdminDriverService {
             vehicle.setIsVerified(false);
             vehicleRepository.save(vehicle);
         });
+
+        if (notificationModuleApi != null) {
+            notificationModuleApi.notifyUser(
+                    profile.getUserId(),
+                    "KYC_REJECTED",
+                    "Hồ sơ KYC cần bổ sung thông tin",
+                    "Lý do từ chối: " + (reason != null && !reason.isBlank() ? reason : "Hồ sơ chưa hợp lệ") + ". Vui lòng cập nhật và nộp lại.",
+                    Map.of("driverId", profile.getId().toString())
+            );
+        }
 
         return new AdminKycActionResponse(profile.getId(), KycStatus.REJECTED.name());
     }
