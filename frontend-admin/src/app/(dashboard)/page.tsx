@@ -56,7 +56,7 @@ const PERIOD_OPTIONS: { key: PeriodKey; label: string }[] = [
 const PIE_COLORS = ["#10B981", "#06B6D4", "#F59E0B"];
 
 function formatNumber(n: number, digits = 0): string {
-  return new Intl.NumberFormat("vi-VN", {
+  return new Intl.NumberFormat("en-US", {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   }).format(n || 0);

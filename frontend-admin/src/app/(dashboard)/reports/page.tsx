@@ -26,7 +26,7 @@ type LbPeriod = "WEEKLY" | "MONTHLY" | "ALL_TIME";
 type LbRole = "CUSTOMER" | "DRIVER" | "ALL";
 
 function fmtNum(n: number, digits = 0): string {
-  return new Intl.NumberFormat("vi-VN", {
+  return new Intl.NumberFormat("en-US", {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   }).format(n || 0);

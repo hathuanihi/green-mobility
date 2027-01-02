@@ -410,7 +410,7 @@ public class DisputeService {
         switch (dispute.getStatus()) {
             case RESOLVED_REFUNDED -> {
                 long vnd = dispute.getRefundAmountVnd() != null ? dispute.getRefundAmountVnd().longValue() : 0L;
-                String formattedVnd = String.format(Locale.US, "%,d", vnd).replace(',', '.');
+                String formattedVnd = String.format(Locale.US, "%,d", vnd);
                 title = "Khiếu nại " + code + " đã hoàn tiền";
                 body = "Đã hoàn " + formattedVnd + "đ về Ví Xanh của bạn. " + note;
             }

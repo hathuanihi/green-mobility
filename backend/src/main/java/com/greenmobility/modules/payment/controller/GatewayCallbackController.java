@@ -17,6 +17,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.net.URI;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -207,6 +208,7 @@ public class GatewayCallbackController {
                 "&ref=" + (txnRef != null ? txnRef : "") +
                 (targetId != null ? "&paymentId=" + targetId : "");
 
+        String formattedAmount = String.format(Locale.US, "%,d", amountVnd);
         String html = """
                 <!DOCTYPE html>
                 <html lang="vi">
@@ -228,7 +230,7 @@ public class GatewayCallbackController {
                     <div class="card">
                         <div class="icon">%s</div>
                         <h2>%s</h2>
-                        <div class="amount">%,d VNĐ</div>
+                        <div class="amount">%s VNĐ</div>
                         <p>%s</p>
                         <p>Mã giao dịch: <code>%s</code></p>
                         <a class="btn" href="%s">Quay lại ứng dụng Green Mobility</a>
@@ -243,7 +245,7 @@ public class GatewayCallbackController {
                 settledSuccess ? "#34d399" : "#fb7185",
                 settledSuccess ? "✅" : "⚠️",
                 settledSuccess ? "Thanh toán thành công!" : "Thanh toán chưa hoàn tất",
-                amountVnd,
+                formattedAmount,
                 statusText,
                 txnRef != null ? txnRef : "N/A",
                 deepLink,

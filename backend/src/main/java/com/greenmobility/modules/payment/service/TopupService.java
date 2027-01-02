@@ -24,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -65,7 +66,7 @@ public class TopupService {
 
         if (amountVnd < min || amountVnd > max) {
             throw new PaymentBusinessException(HttpStatus.BAD_REQUEST, "WALLET_INVALID_AMOUNT",
-                    String.format("Số tiền nạp phải từ %,dđ đến %,dđ", min, max));
+                    String.format(Locale.US, "Số tiền nạp phải từ %,dđ đến %,dđ", min, max));
         }
 
         long pendingCount = topupRepository.countByUserIdAndStatus(userId, "PENDING");

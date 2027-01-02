@@ -13,6 +13,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -61,7 +62,7 @@ public class DevMockGatewayController {
                 <body>
                     <div class="card">
                         <h2>🌱 Cổng Giả Lập Mock Gateway</h2>
-                        <div class="amount">%,d VNĐ</div>
+                        <div class="amount">%s VNĐ</div>
                         <div class="ref">Mã giao dịch: %s</div>
                         <form method="POST" action="/api/v1/dev/payments/mock-simulate">
                             <input type="hidden" name="ref" value="%s" />
@@ -76,7 +77,7 @@ public class DevMockGatewayController {
                     </div>
                 </body>
                 </html>
-                """.formatted(amount, ref, ref, ref);
+                """.formatted(String.format(Locale.US, "%,d", amount), ref, ref, ref);
     }
 
     @PostMapping(value = "/mock-simulate", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE, produces = MediaType.TEXT_HTML_VALUE)

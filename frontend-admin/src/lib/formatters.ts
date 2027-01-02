@@ -1,12 +1,25 @@
 import { CARBON_CONSTANTS } from "@/constants";
 
 /**
- * Format currency to Vietnamese Dong string (e.g. 76.000 đ)
+ * Format currency to Vietnamese Dong string with comma thousands separator (e.g. 25,000 đ)
  */
 export function formatCurrency(amount: number | string | undefined | null): string {
   if (amount === undefined || amount === null) return "0 đ";
   const num = typeof amount === "string" ? Number(amount) : amount;
-  return `${num.toLocaleString("vi-VN")} đ`;
+  if (!Number.isFinite(num)) return "0 đ";
+  return `${Math.round(num).toLocaleString("en-US")} đ`;
+}
+
+/**
+ * Format numeric values with comma thousands separator and dot decimal separator (e.g. 1,234.56)
+ */
+export function formatNumber(value: number | string | undefined | null, digits = 0): string {
+  const num = typeof value === "string" ? Number(value) : Number(value ?? 0);
+  if (!Number.isFinite(num)) return digits > 0 ? (0).toFixed(digits) : "0";
+  return new Intl.NumberFormat("en-US", {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }).format(num);
 }
 
 /**

@@ -148,7 +148,7 @@ export default function PaymentsPage() {
   };
 
   const formatVnd = (val: number) => {
-    return new Intl.NumberFormat("vi-VN").format(val) + " đ";
+    return new Intl.NumberFormat("en-US").format(Math.round(val || 0)) + " đ";
   };
 
   const getStatusBadge = (status: string) => {

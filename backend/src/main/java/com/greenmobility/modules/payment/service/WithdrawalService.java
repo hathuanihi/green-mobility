@@ -28,6 +28,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -115,7 +116,7 @@ public class WithdrawalService {
 
         if (amountVnd < min || amountVnd > max) {
             throw new PaymentBusinessException(HttpStatus.BAD_REQUEST, "WALLET_INVALID_AMOUNT",
-                    String.format("Số tiền rút phải từ %,dđ đến %,dđ", min, max));
+                    String.format(Locale.US, "Số tiền rút phải từ %,dđ đến %,dđ", min, max));
         }
 
         // Lock DRIVER_EARNINGS account FOR UPDATE before checking daily limit and balance (prevents concurrent overdraft)
@@ -129,7 +130,7 @@ public class WithdrawalService {
         Long usedToday = withdrawalRepository.calculateDailyWithdrawnAmount(driverUserId, startOfDay);
         if (usedToday + amountVnd > dailyLimit) {
             throw new PaymentBusinessException(HttpStatus.CONFLICT, "WITHDRAWAL_DAILY_LIMIT",
-                    String.format("Vượt hạn mức rút tiền trong ngày (Đã dùng: %,dđ / Hạn mức: %,dđ)", usedToday, dailyLimit));
+                    String.format(Locale.US, "Vượt hạn mức rút tiền trong ngày (Đã dùng: %,dđ / Hạn mức: %,dđ)", usedToday, dailyLimit));
         }
 
         BigDecimal currentBal = driverAcc.getBalance();
@@ -137,7 +138,7 @@ public class WithdrawalService {
 
         if (currentBal.compareTo(requested) < 0) {
             throw new PaymentBusinessException(HttpStatus.CONFLICT, "WALLET_INSUFFICIENT_BALANCE",
-                    String.format("Số dư thu nhập khả dụng không đủ (Hiện có: %,dđ, Yêu cầu: %,dđ)", currentBal.longValue(), amountVnd));
+                    String.format(Locale.US, "Số dư thu nhập khả dụng không đủ (Hiện có: %,dđ, Yêu cầu: %,dđ)", currentBal.longValue(), amountVnd));
         }
 
         LedgerAccount payoutClearing = ledgerService.getSystemAccount(AccountType.PAYOUT_CLEARING);
@@ -178,7 +179,7 @@ public class WithdrawalService {
             notificationModuleApi.notifyAdmins(
                     "NEW_WITHDRAWAL_REQUEST",
                     "Yêu cầu rút tiền tài xế mới",
-                    String.format("Tài xế %s yêu cầu rút %,d VNĐ về ngân hàng %s (*%s).",
+                    String.format(Locale.US, "Tài xế %s yêu cầu rút %,d VNĐ về ngân hàng %s (*%s).",
                             accountHolder, amountVnd, bankCode, last4),
                     Map.of("withdrawalId", saved.getId().toString(), "amountVnd", amountVnd)
             );
@@ -229,7 +230,7 @@ public class WithdrawalService {
                     saved.getDriverUserId(),
                     "WITHDRAWAL_APPROVED",
                     "Yêu cầu rút tiền đã được duyệt!",
-                    String.format("Số tiền %,d VNĐ đã được chuyển về tài khoản %s (*%s).",
+                    String.format(Locale.US, "Số tiền %,d VNĐ đã được chuyển về tài khoản %s (*%s).",
                             saved.getAmountVnd(), saved.getBankCode(), saved.getBankAccountLast4()),
                     Map.of("withdrawalId", saved.getId().toString(), "amountVnd", saved.getAmountVnd())
             );
@@ -281,7 +282,7 @@ public class WithdrawalService {
                     saved.getDriverUserId(),
                     "WITHDRAWAL_REJECTED",
                     "Yêu cầu rút tiền bị từ chối",
-                    String.format("Yêu cầu rút %,d VNĐ bị từ chối (%s). Tiền đã được hoàn về ví thu nhập của bạn.",
+                    String.format(Locale.US, "Yêu cầu rút %,d VNĐ bị từ chối (%s). Tiền đã được hoàn về ví thu nhập của bạn.",
                             saved.getAmountVnd(), reason != null ? reason : "Không hợp lệ"),
                     Map.of("withdrawalId", saved.getId().toString(), "amountVnd", saved.getAmountVnd())
             );

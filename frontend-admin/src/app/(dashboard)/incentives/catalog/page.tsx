@@ -285,7 +285,7 @@ export default function IncentiveCatalogPage() {
                     {Number(r.carbonCreditCost).toFixed(4)} PCC
                   </td>
                   <td className="px-5 py-4 text-right font-mono text-amber-400 font-semibold">
-                    {r.loyaltyPointCost.toLocaleString("vi-VN")} PTS
+                    {r.loyaltyPointCost.toLocaleString("en-US")} PTS
                   </td>
                   <td className="px-5 py-4 text-right font-mono">{r.quantityAvailable}</td>
                   <td className="px-5 py-4 text-center">

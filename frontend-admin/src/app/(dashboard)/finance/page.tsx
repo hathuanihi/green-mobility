@@ -223,7 +223,7 @@ export default function FinancePage() {
   };
 
   const formatVnd = (val?: number) => {
-    return (val ?? 0).toLocaleString("vi-VN") + " đ";
+    return Math.round(val ?? 0).toLocaleString("en-US") + " đ";
   };
 
   return (
@@ -375,7 +375,7 @@ export default function FinancePage() {
             </div>
             <p className="text-sm font-semibold text-slate-100 mt-2">Dưới ngưỡng trần</p>
             <p className="text-xs text-slate-500 mt-0.5">
-              ≤ {settings.cashDebtLimitVnd.toLocaleString("vi-VN")} đ
+              ≤ {settings.cashDebtLimitVnd.toLocaleString("en-US")} đ
             </p>
           </div>
 
@@ -443,7 +443,7 @@ export default function FinancePage() {
                     color: "#F8FAFC",
                     fontSize: "12px",
                   }}
-                  formatter={(val: number) => [`${val.toLocaleString("vi-VN")} đ`]}
+                  formatter={(val: number) => [`${Math.round(val).toLocaleString("en-US")} đ`]}
                   labelStyle={{ fontWeight: "bold", color: "#E2E8F0", marginBottom: "4px" }}
                 />
                 <Legend wrapperStyle={{ fontSize: "12px", color: "#94A3B8" }} />
@@ -485,7 +485,7 @@ export default function FinancePage() {
                       fontSize: "12px",
                     }}
                     itemStyle={{ color: "#F8FAFC" }}
-                    formatter={(val: number) => [`${val.toLocaleString("vi-VN")} đ`]}
+                    formatter={(val: number) => [`${Math.round(val).toLocaleString("en-US")} đ`]}
                   />
                 </PieChart>
               </ResponsiveContainer>
@@ -503,7 +503,7 @@ export default function FinancePage() {
                   {item.method}
                 </span>
                 <span className="font-semibold text-slate-100 font-mono">
-                  {item.amount.toLocaleString("vi-VN")} đ{" "}
+                  {Math.round(item.amount).toLocaleString("en-US")} đ{" "}
                   <span className="text-slate-500 font-sans">({item.count} đơn)</span>
                 </span>
               </div>

@@ -26,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -81,7 +82,7 @@ public class RefundService {
 
         if (r > remainingRefundable) {
             throw new PaymentBusinessException(HttpStatus.CONFLICT, "REFUND_EXCEEDS_PAID",
-                    String.format("Số tiền hoàn (%,dđ) vượt quá số tiền khả dụng còn lại của giao dịch (%,dđ)", r, remainingRefundable));
+                    String.format(Locale.US, "Số tiền hoàn (%,dđ) vượt quá số tiền khả dụng còn lại của giao dịch (%,dđ)", r, remainingRefundable));
         }
 
         String method = payment.getMethod();

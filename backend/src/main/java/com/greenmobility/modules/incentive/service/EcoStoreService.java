@@ -411,7 +411,7 @@ public class EcoStoreService implements IncentiveModuleApi {
         long minFare = reward.getMinFareVnd() != null ? reward.getMinFareVnd() : 0L;
         if (grossFareVnd.compareTo(BigDecimal.valueOf(minFare)) < 0) {
             throw new PaymentBusinessException(HttpStatus.CONFLICT, "VOUCHER_MIN_FARE_NOT_MET",
-                    String.format("Voucher yêu cầu cước chuyến đi tối thiểu %,dđ", minFare));
+                    String.format(Locale.US, "Voucher yêu cầu cước chuyến đi tối thiểu %,dđ", minFare));
         }
         return reward;
     }

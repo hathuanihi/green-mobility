@@ -359,7 +359,7 @@ export default function LedgerAuditPage() {
                       <td className="px-4 py-3 font-mono">{t.transactionType}</td>
                       <td className="px-4 py-3 font-bold">{t.currency}</td>
                       <td className="px-4 py-3 text-right font-mono">
-                        {Number(t.totalAmount ?? t.totalDebit ?? 0).toLocaleString("vi-VN")}
+                        {Number(t.totalAmount ?? t.totalDebit ?? 0).toLocaleString("en-US")}
                       </td>
                       <td className="px-4 py-3 text-slate-400 max-w-xs truncate">{t.description}</td>
                       <td className="px-4 py-3 text-right">

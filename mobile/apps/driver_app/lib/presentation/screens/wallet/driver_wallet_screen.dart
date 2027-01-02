@@ -70,7 +70,7 @@ class _DriverWalletScreenState extends State<DriverWalletScreen> {
               const Text('Yêu cầu Rút tiền Về Ngân hàng', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white)),
               const SizedBox(height: 4),
               Text(
-                'Tối thiểu 50.000đ • Khả dụng: ${GreenFormatters.currencyVnd((_balance?.earningsBalanceVnd ?? _balance?.availableBalanceVnd ?? 0).toDouble())}',
+                'Tối thiểu 50,000 đ • Khả dụng: ${GreenFormatters.currencyVnd((_balance?.earningsBalanceVnd ?? _balance?.availableBalanceVnd ?? 0).toDouble())}',
                 style: const TextStyle(color: GreenColors.textSecondary, fontSize: 12),
               ),
               const SizedBox(height: 14),
@@ -101,7 +101,7 @@ class _DriverWalletScreenState extends State<DriverWalletScreen> {
                 keyboardType: TextInputType.number,
                 style: const TextStyle(color: Colors.white),
                 decoration: InputDecoration(
-                  labelText: 'Số tiền rút (VNĐ, tối thiểu 50.000)',
+                  labelText: 'Số tiền rút (VNĐ, tối thiểu 50,000)',
                   labelStyle: const TextStyle(color: GreenColors.textSecondary),
                   filled: true,
                   fillColor: GreenColors.cardDark,
@@ -163,7 +163,7 @@ class _DriverWalletScreenState extends State<DriverWalletScreen> {
                           final holder = holderCtrl.text.trim();
 
                           if (amount < 50000) {
-                            setModalState(() => modalError = 'Số tiền rút tối thiểu là 50.000 đ.');
+                            setModalState(() => modalError = 'Số tiền rút tối thiểu là 50,000 đ.');
                             return;
                           }
                           if (accNo.length < 6) {
