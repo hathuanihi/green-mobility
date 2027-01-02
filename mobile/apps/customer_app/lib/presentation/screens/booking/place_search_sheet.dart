@@ -7,6 +7,18 @@ import 'package:core_ui/core_ui.dart';
 /// Bottom sheet cho phép khách hàng tự nhập bất kỳ địa chỉ nào (Goong Places Autocomplete + Geocoding)
 /// hoặc chọn nhanh từ các địa điểm phổ biến tại TP.HCM.
 class PlaceSearchSheet extends StatefulWidget {
+  static double? _lastDeviceGpsLat;
+  static double? _lastDeviceGpsLng;
+  static double? _lastDropoffLat;
+  static double? _lastDropoffLng;
+
+  /// Ghi nhận tọa độ điểm trả sau khi khách hoàn thành chuyến đi để "Vị trí hiện tại"
+  /// cập nhật ngay sang điểm đến thay vì giữ GPS tĩnh của Simulator ở điểm xuất phát.
+  static void recordCompletedDropoff(double lat, double lng) {
+    _lastDropoffLat = lat;
+    _lastDropoffLng = lng;
+  }
+
   final String title;
   final String hintText;
   final Color accentColor;
@@ -160,6 +172,11 @@ class _PlaceSearchSheetState extends State<PlaceSearchSheet> {
     );
   }
 
+  bool _coordsDifferSignificantly(double lat1, double lng1, double lat2, double lng2) {
+    // ~30m threshold in degrees (~0.0003 deg)
+    return (lat1 - lat2).abs() > 0.0003 || (lng1 - lng2).abs() > 0.0003;
+  }
+
   Future<void> _useCurrentLocation() async {
     if (_isLocatingGps || _isGeocoding) return;
 
@@ -169,30 +186,83 @@ class _PlaceSearchSheetState extends State<PlaceSearchSheet> {
     });
 
     try {
-      // Luôn đọc trực tiếp GPS hiện tại của thiết bị (Device Hub / iPhone Simulator / iPhone thật)
-      // để khi đổi tọa độ bằng Device Hub app nhận vị trí mới ngay lập tức.
-      CurrentCoordinates? coords;
+      // 1. Đọc song song vị trí đồng bộ trên Backend (được cập nhật khi hoàn thành chuyến đi / Swagger)
+      //    và GPS hiện tại của thiết bị (iPhone thật / Simulator).
+      CurrentCoordinates? backendCoords;
+      String backendSource = '';
       try {
-        coords = await LocationService.getCurrentCoordinates();
-        // Đồng bộ ngược lên Backend (fire-and-forget) để toàn hệ thống biết vị trí mới của khách
+        final res = await widget.mapApi.apiClient.dio.get('/trips/customer/location');
+        final data = res.data is Map<String, dynamic> ? res.data['data'] : null;
+        if (data is Map<String, dynamic>) {
+          final lat = double.tryParse(data['lat']?.toString() ?? '');
+          final lng = double.tryParse(data['lng']?.toString() ?? '');
+          backendSource = (data['source'] ?? '').toString().toUpperCase();
+          if (lat != null && lng != null) {
+            backendCoords = CurrentCoordinates(lat: lat, lng: lng);
+          }
+        }
+      } catch (_) {}
+
+      CurrentCoordinates? deviceCoords;
+      Object? gpsError;
+      try {
+        deviceCoords = await LocationService.getCurrentCoordinates();
+      } catch (e) {
+        gpsError = e;
+      }
+
+      // Kiểm tra người dùng có thực sự di chuyển GPS thiết bị (Simulator/Device Hub) so với lần trước không
+      final bool deviceActuallyMoved = deviceCoords != null &&
+          PlaceSearchSheet._lastDeviceGpsLat != null &&
+          PlaceSearchSheet._lastDeviceGpsLng != null &&
+          _coordsDifferSignificantly(
+            deviceCoords.lat,
+            deviceCoords.lng,
+            PlaceSearchSheet._lastDeviceGpsLat!,
+            PlaceSearchSheet._lastDeviceGpsLng!,
+          );
+
+      if (deviceCoords != null) {
+        PlaceSearchSheet._lastDeviceGpsLat = deviceCoords.lat;
+        PlaceSearchSheet._lastDeviceGpsLng = deviceCoords.lng;
+      }
+
+      CurrentCoordinates? coords;
+      if (deviceActuallyMoved) {
+        // Người dùng vừa đổi vị trí GPS thật/Simulator -> ưu tiên GPS mới và đồng bộ lên Backend
+        PlaceSearchSheet._lastDropoffLat = null;
+        PlaceSearchSheet._lastDropoffLng = null;
+        coords = deviceCoords;
         widget.mapApi.apiClient.dio.post(
           '/trips/customer/location',
           data: {'lat': coords.lat, 'lng': coords.lng},
         ).then<void>((_) {}, onError: (_) {});
-      } catch (gpsErr) {
-        // Chỉ fallback sang tọa độ đã lưu trên Backend nếu GPS thiết bị bị tắt/lỗi
-        try {
-          final res = await widget.mapApi.apiClient.dio.get('/trips/customer/location');
-          final data = res.data is Map<String, dynamic> ? res.data['data'] : null;
-          if (data is Map<String, dynamic>) {
-            final lat = double.tryParse(data['lat']?.toString() ?? '');
-            final lng = double.tryParse(data['lng']?.toString() ?? '');
-            if (lat != null && lng != null) {
-              coords = CurrentCoordinates(lat: lat, lng: lng);
-            }
-          }
-        } catch (_) {}
-        if (coords == null) rethrow;
+      } else if (backendCoords != null &&
+          (backendSource == 'TRIP_DROPOFF' ||
+              deviceCoords == null ||
+              _coordsDifferSignificantly(
+                backendCoords.lat,
+                backendCoords.lng,
+                deviceCoords.lat,
+                deviceCoords.lng,
+              ))) {
+        // Sau khi hoàn thành chuyến đi (hoặc cập nhật qua Backend), ưu tiên tọa độ điểm trả mới nhất
+        coords = backendCoords;
+      } else if (PlaceSearchSheet._lastDropoffLat != null && PlaceSearchSheet._lastDropoffLng != null) {
+        coords = CurrentCoordinates(
+          lat: PlaceSearchSheet._lastDropoffLat!,
+          lng: PlaceSearchSheet._lastDropoffLng!,
+        );
+      } else if (deviceCoords != null) {
+        coords = deviceCoords;
+        widget.mapApi.apiClient.dio.post(
+          '/trips/customer/location',
+          data: {'lat': coords.lat, 'lng': coords.lng},
+        ).then<void>((_) {}, onError: (_) {});
+      }
+
+      if (coords == null) {
+        throw gpsError ?? Exception('Không thể xác định vị trí hiện tại.');
       }
       if (!mounted) return;
 

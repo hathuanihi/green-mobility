@@ -149,6 +149,11 @@ public class PaymentService {
 
     @Transactional
     public CheckoutResponse createCheckout(UUID customerId, UUID tripId, String method, String clientIp) {
+        return createCheckout(customerId, tripId, method, clientIp, null);
+    }
+
+    @Transactional
+    public CheckoutResponse createCheckout(UUID customerId, UUID tripId, String method, String clientIp, String returnUrl) {
         TripSnapshotDto trip = tripModuleApi.getTrip(tripId)
                 .orElseThrow(() -> new PaymentBusinessException(HttpStatus.NOT_FOUND, "PAYMENT_NOT_FOUND", "Không tìm thấy chuyến đi"));
 
@@ -236,12 +241,13 @@ public class PaymentService {
         tripModuleApi.markPaymentStatus(tripId, PaymentStatus.PROCESSING);
 
         PaymentGateway gateway = selectGateway(normalizedMethod);
+        String resolvedIp = (clientIp != null && !clientIp.isBlank()) ? clientIp : "127.0.0.1";
         CheckoutRequest req = new CheckoutRequest(
                 txnRef,
                 saved.getAmountVnd(),
                 "Thanh toan chuyen " + trip.tripCode(),
-                clientIp,
-                null,
+                resolvedIp,
+                returnUrl,
                 expiresAt
         );
 
@@ -413,6 +419,7 @@ public class PaymentService {
         paymentRepository.save(payment);
 
         tripModuleApi.markPaymentStatus(payment.getTripId(), PaymentStatus.PAID);
+        tripModuleApi.startMatchingAfterPrepayment(payment.getTripId());
 
         Map<String, Object> outboxPayload = Map.of(
                 "paymentId", payment.getId().toString(),

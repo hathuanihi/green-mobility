@@ -64,6 +64,17 @@ class _ImpactReceiptScreenState extends State<ImpactReceiptScreen> {
     }
   }
 
+  String _buildCertificateShareLink(TripImpactReceiptModel receipt) {
+    final rawShareUrl = receipt.shareUrl.trim();
+    if (rawShareUrl.startsWith('http://') || rawShareUrl.startsWith('https://')) {
+      return rawShareUrl;
+    }
+    final path = rawShareUrl.isNotEmpty
+        ? (rawShareUrl.startsWith('/') ? rawShareUrl : '/$rawShareUrl')
+        : '/eco/certificate/${receipt.shareableSlug}';
+    return '${ApiClient.defaultWebBaseUrl}$path';
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -157,9 +168,10 @@ class _ImpactReceiptScreenState extends State<ImpactReceiptScreen> {
                         const SizedBox(height: 18),
                         OutlinedButton.icon(
                           onPressed: () {
-                            Clipboard.setData(ClipboardData(text: _receipt!.shareableSlug));
+                            final shareLink = _buildCertificateShareLink(_receipt!);
+                            Clipboard.setData(ClipboardData(text: shareLink));
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Đã sao chép mã chứng nhận chia sẻ')),
+                              const SnackBar(content: Text('Đã sao chép liên kết chứng nhận chia sẻ')),
                             );
                           },
                           icon: const Icon(Icons.share_rounded, color: GreenColors.electricCyan),

@@ -1,5 +1,6 @@
 package com.greenmobility.modules.payment.dto;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -8,8 +9,8 @@ public class WithdrawalDtos {
     public record CreateWithdrawalRequest(
             long amountVnd,
             String bankCode,
-            String accountNo,
-            String accountHolder
+            @JsonAlias({"bankAccountNumber", "bank_account_number"}) String accountNo,
+            @JsonAlias({"accountHolderName", "account_holder_name"}) String accountHolder
     ) {}
 
     public record WithdrawalResponse(

@@ -18,6 +18,7 @@ import com.greenmobility.modules.ledger.domain.EntryType;
 import com.greenmobility.modules.ledger.domain.LedgerAccount;
 import com.greenmobility.modules.ledger.domain.LedgerTransaction;
 import com.greenmobility.modules.ledger.domain.LedgerTxType;
+import com.greenmobility.modules.notification.api.NotificationModuleApi;
 import com.greenmobility.modules.payment.api.PaymentModuleApi;
 import com.greenmobility.modules.trip.api.TripModuleApi;
 import com.greenmobility.modules.trip.api.TripSnapshotDto;
@@ -54,6 +55,9 @@ public class DisputeService {
     private final ObjectMapper objectMapper;
     private final AuditLogService auditLogService;
     private final SimpMessagingTemplate messagingTemplate;
+
+    @Autowired(required = false)
+    private NotificationModuleApi notificationModuleApi;
 
     @Autowired
     public DisputeService(TripDisputeRepository disputeRepository,
@@ -107,6 +111,7 @@ public class DisputeService {
         TripDispute saved = disputeRepository.save(d);
         DisputeDtos.TripDisputeDto dto = toDto(saved, trip.tripCode());
         pushAdminNotification("DISPUTE_CREATED", dto);
+        sendDisputeCreatedNotifications(saved, trip.tripCode());
         log.info("Created dispute {} for trip {} by user {} ({})",
                 saved.getDisputeCode(), trip.tripCode(), reporterId, saved.getReporterRole());
         return dto;
@@ -172,6 +177,7 @@ public class DisputeService {
                 Map.of("status", "OPEN"), Map.of("status", "INVESTIGATING", "assignedAdminId", String.valueOf(adminId)), ipAddress);
         DisputeDtos.TripDisputeDto dto = toDto(saved, resolveTripCode(saved.getTripId()));
         pushAdminNotification("DISPUTE_UPDATED", dto);
+        sendDisputeAssignedNotification(saved, dto.tripCode());
         return dto;
     }
 
@@ -274,6 +280,7 @@ public class DisputeService {
         DisputeDtos.TripDisputeDto dto = toDto(saved, resolveTripCode(saved.getTripId()));
         pushAdminNotification("DISPUTE_RESOLVED", dto);
         pushUserNotification(saved.getReporterId(), dto);
+        sendDisputeResolvedNotification(saved, dto.tripCode());
         return dto;
     }
 
@@ -339,6 +346,124 @@ public class DisputeService {
         } catch (Exception e) {
             log.debug("Failed to push user dispute notification: {}", e.getMessage());
         }
+    }
+
+    private void sendDisputeCreatedNotifications(TripDispute dispute, String tripCode) {
+        if (notificationModuleApi == null) return;
+        String categoryLabel = formatCategoryLabel(dispute.getCategory());
+        String priorityLabel = formatPriorityLabel(dispute.getPriority());
+        String roleLabel = "DRIVER".equalsIgnoreCase(dispute.getReporterRole()) ? "Tài xế" : "Khách hàng";
+        String tripRef = (tripCode != null && !tripCode.isBlank()) ? tripCode : dispute.getTripId().toString();
+        String desc = dispute.getDescription() != null ? dispute.getDescription().trim() : "";
+        String snippet = desc.length() > 110 ? desc.substring(0, 107) + "..." : desc;
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("disputeId", dispute.getId().toString());
+        payload.put("disputeCode", dispute.getDisputeCode());
+        payload.put("tripId", dispute.getTripId().toString());
+        payload.put("tripCode", tripRef);
+        payload.put("category", dispute.getCategory().name());
+        payload.put("priority", dispute.getPriority());
+
+        notificationModuleApi.notifyAdmins(
+                "DISPUTE_CREATED",
+                "Khiếu nại mới " + dispute.getDisputeCode() + " • " + categoryLabel,
+                roleLabel + " khiếu nại chuyến " + tripRef + " (Ưu tiên: " + priorityLabel + "): " + snippet,
+                payload
+        );
+
+        notificationModuleApi.notifyUser(
+                dispute.getReporterId(),
+                "DISPUTE_SUBMITTED",
+                "Đã gửi khiếu nại " + dispute.getDisputeCode(),
+                "Khiếu nại (" + categoryLabel + ") cho chuyến " + tripRef + " đã được tiếp nhận và đang chờ quản trị viên kiểm tra.",
+                payload
+        );
+    }
+
+    private void sendDisputeAssignedNotification(TripDispute dispute, String tripCode) {
+        if (notificationModuleApi == null || dispute.getReporterId() == null) return;
+        String tripRef = (tripCode != null && !tripCode.isBlank()) ? tripCode : dispute.getTripId().toString();
+        Map<String, Object> payload = Map.of(
+                "disputeId", dispute.getId().toString(),
+                "disputeCode", dispute.getDisputeCode(),
+                "tripId", dispute.getTripId().toString(),
+                "status", dispute.getStatus().name()
+        );
+        notificationModuleApi.notifyUser(
+                dispute.getReporterId(),
+                "DISPUTE_INVESTIGATING",
+                "Khiếu nại " + dispute.getDisputeCode() + " đang được kiểm tra",
+                "Đội ngũ hỗ trợ đã tiếp nhận và đang rà soát dữ liệu hành trình chuyến " + tripRef + ".",
+                payload
+        );
+    }
+
+    private void sendDisputeResolvedNotification(TripDispute dispute, String tripCode) {
+        if (notificationModuleApi == null || dispute.getReporterId() == null) return;
+        String code = dispute.getDisputeCode();
+        String note = dispute.getResolutionNote() != null ? dispute.getResolutionNote().trim() : "";
+        String notifType = dispute.getStatus() == DisputeStatus.REJECTED ? "DISPUTE_REJECTED" : "DISPUTE_RESOLVED";
+
+        String title;
+        String body;
+        switch (dispute.getStatus()) {
+            case RESOLVED_REFUNDED -> {
+                long vnd = dispute.getRefundAmountVnd() != null ? dispute.getRefundAmountVnd().longValue() : 0L;
+                String formattedVnd = String.format(Locale.US, "%,d", vnd).replace(',', '.');
+                title = "Khiếu nại " + code + " đã hoàn tiền";
+                body = "Đã hoàn " + formattedVnd + "đ về Ví Xanh của bạn. " + note;
+            }
+            case RESOLVED_COMPENSATED -> {
+                int pts = dispute.getCompensationEcoPoints() != null ? dispute.getCompensationEcoPoints() : 0;
+                title = "Khiếu nại " + code + " đã đền bù EcoPoints";
+                body = "Bạn được cộng +" + pts + " EcoPoints thiện chí. " + note;
+            }
+            case REJECTED -> {
+                title = "Khiếu nại " + code + " không được chấp nhận";
+                body = "Kết quả rà soát: " + note;
+            }
+            default -> {
+                title = "Khiếu nại " + code + " đã được giải quyết";
+                body = "Ghi chú xử lý: " + note;
+            }
+        }
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("disputeId", dispute.getId().toString());
+        payload.put("disputeCode", code);
+        payload.put("tripId", dispute.getTripId().toString());
+        if (tripCode != null) payload.put("tripCode", tripCode);
+        payload.put("status", dispute.getStatus().name());
+        if (dispute.getRefundAmountVnd() != null) payload.put("refundAmountVnd", dispute.getRefundAmountVnd());
+        if (dispute.getCompensationEcoPoints() != null) payload.put("compensationEcoPoints", dispute.getCompensationEcoPoints());
+
+        notificationModuleApi.notifyUser(dispute.getReporterId(), notifType, title, body, payload);
+    }
+
+    private String formatCategoryLabel(DisputeCategory category) {
+        if (category == null) return "Khác";
+        return switch (category) {
+            case OVERCHARGE -> "Thu sai cước phí";
+            case LONG_ROUTE -> "Đi vòng / Lộ trình dài";
+            case DRIVER_BEHAVIOR -> "Thái độ tài xế";
+            case LOST_ITEM -> "Thất lạc hành lý";
+            case PAYMENT_ISSUE -> "Lỗi thanh toán";
+            case SAFETY -> "An toàn chuyến đi";
+            case CARBON_MISMATCH -> "Sai lệch điểm Carbon";
+            case OTHER -> "Vấn đề khác";
+        };
+    }
+
+    private String formatPriorityLabel(String priority) {
+        if (priority == null) return "Trung bình";
+        return switch (priority.toUpperCase(Locale.ROOT)) {
+            case "URGENT" -> "Khẩn cấp";
+            case "HIGH" -> "Cao";
+            case "MEDIUM" -> "Trung bình";
+            case "LOW" -> "Thấp";
+            default -> priority;
+        };
     }
 
     private String serializeList(List<String> list) {

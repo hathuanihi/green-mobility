@@ -19,6 +19,7 @@ class _TripDisputeSheetState extends State<TripDisputeSheet> {
   String _category = 'OVERCHARGE';
   final _descCtrl = TextEditingController();
   bool _submitting = false;
+  String? _errorText;
 
   static const _categories = <String, String>{
     'OVERCHARGE': 'Tính cước sai',
@@ -39,12 +40,13 @@ class _TripDisputeSheetState extends State<TripDisputeSheet> {
 
   Future<void> _submit() async {
     if (_descCtrl.text.trim().length < 10) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Vui lòng mô tả ít nhất 10 ký tự')),
-      );
+      setState(() => _errorText = 'Vui lòng mô tả chi tiết ít nhất 10 ký tự.');
       return;
     }
-    setState(() => _submitting = true);
+    setState(() {
+      _submitting = true;
+      _errorText = null;
+    });
     try {
       final created = await widget.disputeApi.createDispute(
         tripId: widget.tripId,
@@ -54,14 +56,17 @@ class _TripDisputeSheetState extends State<TripDisputeSheet> {
       if (mounted) {
         Navigator.pop(context, created);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Đã gửi khiếu nại ${created.disputeCode}')),
+          SnackBar(
+            content: Text('Đã gửi khiếu nại ${created.disputeCode} thành công!'),
+            backgroundColor: const Color(0xFF065F46),
+          ),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Không thể gửi khiếu nại: $e')),
-        );
+        setState(() {
+          _errorText = ApiClient.extractErrorMessage(e);
+        });
       }
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -115,6 +120,22 @@ class _TripDisputeSheetState extends State<TripDisputeSheet> {
               border: OutlineInputBorder(),
             ),
           ),
+          if (_errorText != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0x33EF4444),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0x88EF4444)),
+              ),
+              child: Text(
+                _errorText!,
+                style: const TextStyle(color: Colors.white, fontSize: 12),
+              ),
+            ),
+          ],
           const SizedBox(height: 14),
           SizedBox(
             width: double.infinity,
@@ -125,7 +146,7 @@ class _TripDisputeSheetState extends State<TripDisputeSheet> {
                 foregroundColor: Colors.black,
                 padding: const EdgeInsets.symmetric(vertical: 14),
               ),
-              child: Text(_submitting ? 'Đang gửi…' : 'Gửi khiếu nại'),
+              child: Text(_submitting ? 'Đang gửi…' : 'Gửi khiếu nại', style: const TextStyle(fontWeight: FontWeight.bold)),
             ),
           ),
         ],

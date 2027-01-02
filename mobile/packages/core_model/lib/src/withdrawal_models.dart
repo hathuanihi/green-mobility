@@ -16,8 +16,8 @@ class WithdrawalRequestModel {
   Map<String, dynamic> toJson() => {
     'amountVnd': amountVnd,
     'bankCode': bankCode,
-    'bankAccountNumber': bankAccountNumber,
-    'accountHolderName': accountHolderName,
+    'accountNo': bankAccountNumber,
+    'accountHolder': accountHolderName,
   };
 }
 

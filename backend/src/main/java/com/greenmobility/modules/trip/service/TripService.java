@@ -12,6 +12,7 @@ import com.greenmobility.modules.identity.repository.UserRepository;
 import com.greenmobility.modules.matching.repository.DriverGeoRedisRepository;
 import com.greenmobility.modules.matching.service.MatchingEngineService;
 import com.greenmobility.modules.trip.dto.*;
+import com.greenmobility.modules.trip.entity.PaymentMethod;
 import com.greenmobility.modules.trip.entity.Trip;
 import com.greenmobility.modules.trip.entity.TripGpsPoint;
 import com.greenmobility.modules.trip.entity.TripStatus;
@@ -299,10 +300,42 @@ public class TripService {
             savedTrip = tripRepository.save(savedTrip);
         }
 
+        boolean requiresPrepayment = (savedTrip.getPaymentMethod() == PaymentMethod.VNPAY
+                || savedTrip.getPaymentMethod() == PaymentMethod.MOMO)
+                && savedTrip.getFinalAmount() != null
+                && savedTrip.getFinalAmount().compareTo(BigDecimal.ZERO) > 0;
+
+        if (requiresPrepayment) {
+            savedTrip.setStatus(TripStatus.REQUESTED);
+            savedTrip = tripRepository.save(savedTrip);
+            log.info("Created prepaid online trip request (awaiting payment before matching): ID={}, Code={}, method={}, amount={}",
+                    savedTrip.getId(), savedTrip.getTripCode(), savedTrip.getPaymentMethod(), savedTrip.getFinalAmount());
+            return mapToTripResponse(savedTrip);
+        }
+
         log.info("Created new trip request: ID={}, Code={}, discount={}",
                 savedTrip.getId(), savedTrip.getTripCode(), savedTrip.getDiscountAmount());
 
-        // Publish to RabbitMQ
+        dispatchMatchingAfterCommit(savedTrip);
+
+        return mapToTripResponse(savedTrip);
+    }
+
+    @Transactional
+    public void startMatchingAfterPrepayment(UUID tripId) {
+        tripRepository.findById(tripId).ifPresent(trip -> {
+            if (trip.getStatus() != TripStatus.REQUESTED) {
+                return;
+            }
+            trip.setStatus(TripStatus.SEARCHING);
+            Trip updated = tripRepository.save(trip);
+            log.info("Prepayment confirmed for trip {} ({}) -> starting driver matching",
+                    updated.getId(), updated.getTripCode());
+            dispatchMatchingAfterCommit(updated);
+        });
+    }
+
+    private void dispatchMatchingAfterCommit(Trip savedTrip) {
         TripRequestedEvent event = new TripRequestedEvent(
                 savedTrip.getId(),
                 savedTrip.getTripCode(),
@@ -342,8 +375,6 @@ public class TripService {
         } else {
             publishAction.run();
         }
-
-        return mapToTripResponse(savedTrip);
     }
 
     public TripResponseDto getTripDetails(UUID tripId) {
@@ -1195,7 +1226,7 @@ public class TripService {
                 driverId, trip.getDropoffLat(), trip.getDropoffLng(), 0.0, 0.0, 100);
         if (trip.getCustomerId() != null) {
             tripTrackingRedisService.saveCustomerLatestLocation(
-                    trip.getCustomerId(), trip.getDropoffLat(), trip.getDropoffLng());
+                    trip.getCustomerId(), trip.getDropoffLat(), trip.getDropoffLng(), "TRIP_DROPOFF");
         }
         driverGeoRepository.updateLocation(
                 driverId,
@@ -1655,6 +1686,28 @@ public class TripService {
             return tripTrackingRedisService.getCustomerLatestLocation(customerId);
         }
         return Map.of();
+    }
+
+    @Transactional(readOnly = true)
+    public List<TripResponseDto> getCustomerTripHistory(UUID customerId, int limit) {
+        int safeLimit = Math.max(1, Math.min(100, limit));
+        return tripRepository.findByCustomerIdOrderByRequestedAtDesc(customerId).stream()
+                .limit(safeLimit)
+                .map(this::mapToTripResponse)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<TripResponseDto> getDriverTripHistory(UUID driverUserId, int limit) {
+        int safeLimit = Math.max(1, Math.min(100, limit));
+        Optional<DriverProfile> profileOpt = driverProfileRepository.findByUserId(driverUserId);
+        if (profileOpt.isEmpty()) {
+            return List.of();
+        }
+        return tripRepository.findByDriverIdOrderByRequestedAtDesc(profileOpt.get().getId()).stream()
+                .limit(safeLimit)
+                .map(this::mapToTripResponse)
+                .toList();
     }
 
     private void verifyDriverWithinManualGeofence(UUID driverId, UUID tripId,

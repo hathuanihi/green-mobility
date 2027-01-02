@@ -53,6 +53,7 @@ class _DriverWalletScreenState extends State<DriverWalletScreen> {
     final holderCtrl = TextEditingController();
     String selectedBank = 'VCB';
     bool isSubmitting = false;
+    String? modalError;
 
     showModalBottomSheet(
       context: context,
@@ -60,13 +61,18 @@ class _DriverWalletScreenState extends State<DriverWalletScreen> {
       backgroundColor: GreenColors.surfaceDark,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => StatefulBuilder(
-        builder: (context, setModalState) => Padding(
+        builder: (modalCtx, setModalState) => Padding(
           padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text('Yêu cầu Rút tiền Về Ngân hàng', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white)),
+              const SizedBox(height: 4),
+              Text(
+                'Tối thiểu 50.000đ • Khả dụng: ${GreenFormatters.currencyVnd((_balance?.earningsBalanceVnd ?? _balance?.availableBalanceVnd ?? 0).toDouble())}',
+                style: const TextStyle(color: GreenColors.textSecondary, fontSize: 12),
+              ),
               const SizedBox(height: 14),
               DropdownButtonFormField<String>(
                 value: selectedBank,
@@ -95,7 +101,7 @@ class _DriverWalletScreenState extends State<DriverWalletScreen> {
                 keyboardType: TextInputType.number,
                 style: const TextStyle(color: Colors.white),
                 decoration: InputDecoration(
-                  labelText: 'Số tiền rút (VNĐ)',
+                  labelText: 'Số tiền rút (VNĐ, tối thiểu 50.000)',
                   labelStyle: const TextStyle(color: GreenColors.textSecondary),
                   filled: true,
                   fillColor: GreenColors.cardDark,
@@ -127,6 +133,22 @@ class _DriverWalletScreenState extends State<DriverWalletScreen> {
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                 ),
               ),
+              if (modalError != null) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: GreenColors.errorRed.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: GreenColors.errorRed.withValues(alpha: 0.5)),
+                  ),
+                  child: Text(
+                    modalError!,
+                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                  ),
+                ),
+              ],
               const SizedBox(height: 18),
               SizedBox(
                 width: double.infinity,
@@ -135,32 +157,50 @@ class _DriverWalletScreenState extends State<DriverWalletScreen> {
                   onPressed: isSubmitting
                       ? null
                       : () async {
-                          final amount = int.tryParse(amountCtrl.text.trim()) ?? 0;
-                          if (amount < 50000 || accNoCtrl.text.trim().isEmpty || holderCtrl.text.trim().isEmpty) {
+                          final digits = amountCtrl.text.replaceAll(RegExp(r'[^0-9]'), '');
+                          final amount = int.tryParse(digits) ?? 0;
+                          final accNo = accNoCtrl.text.trim();
+                          final holder = holderCtrl.text.trim();
+
+                          if (amount < 50000) {
+                            setModalState(() => modalError = 'Số tiền rút tối thiểu là 50.000 đ.');
                             return;
                           }
-                          setModalState(() => isSubmitting = true);
+                          if (accNo.length < 6) {
+                            setModalState(() => modalError = 'Vui lòng nhập số tài khoản ngân hàng hợp lệ (tối thiểu 6 chữ số).');
+                            return;
+                          }
+                          if (holder.isEmpty) {
+                            setModalState(() => modalError = 'Vui lòng nhập tên chủ tài khoản ngân hàng.');
+                            return;
+                          }
+
+                          setModalState(() {
+                            isSubmitting = true;
+                            modalError = null;
+                          });
                           try {
                             await widget.earningsApi.requestWithdrawal(WithdrawalRequestModel(
                               amountVnd: amount,
                               bankCode: selectedBank,
-                              bankAccountNumber: accNoCtrl.text.trim(),
-                              accountHolderName: holderCtrl.text.trim().toUpperCase(),
+                              bankAccountNumber: accNo,
+                              accountHolderName: holder.toUpperCase(),
                             ));
                             if (mounted) {
                               Navigator.pop(ctx);
                               ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Đã gửi yêu cầu rút tiền!')),
+                                const SnackBar(
+                                  content: Text('Đã gửi yêu cầu rút tiền thành công!'),
+                                  backgroundColor: GreenColors.primaryDark,
+                                ),
                               );
                               await _loadAll();
                             }
                           } catch (e) {
-                            setModalState(() => isSubmitting = false);
-                            if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text(e.toString().replaceFirst('Exception: ', '')), backgroundColor: GreenColors.errorRed),
-                              );
-                            }
+                            setModalState(() {
+                              isSubmitting = false;
+                              modalError = ApiClient.extractErrorMessage(e);
+                            });
                           }
                         },
                   style: ElevatedButton.styleFrom(

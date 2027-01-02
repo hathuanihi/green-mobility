@@ -10,6 +10,11 @@ import ReplayTelemetryChart from "@/components/replay/ReplayTelemetryChart";
 import ReplayControls from "@/components/replay/ReplayControls";
 import { useTripReplay } from "@/hooks/useTripReplay";
 import { TripReplayData, fetchTripReplay } from "@/lib/replayService";
+import {
+  getFraudAlertTitle,
+  getDetectionSourceLabel,
+  getResolutionStatusLabel,
+} from "@/lib/fraudLabels";
 
 export default function TripReplayPage() {
   const params = useParams();
@@ -119,9 +124,12 @@ export default function TripReplayPage() {
           {replay.fraudMarkers.map((m) => (
             <div key={m.alertId} className="text-xs text-rose-200/90 flex items-center justify-between">
               <span>
-                <strong>{m.alertType}</strong> • Nguồn: {m.detectionSource} • Risk: {m.riskScore}%
+                <strong>{getFraudAlertTitle(m.alertType)}</strong> • Nguồn:{" "}
+                {getDetectionSourceLabel(m.detectionSource)} • Mức rủi ro: {m.riskScore}%
               </span>
-              <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-rose-500/20">{m.resolutionStatus}</span>
+              <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-rose-500/20">
+                {getResolutionStatusLabel(m.resolutionStatus)}
+              </span>
             </div>
           ))}
         </div>

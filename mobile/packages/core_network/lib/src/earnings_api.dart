@@ -45,13 +45,17 @@ class EarningsApi {
     String? idempotencyKey,
   }) async {
     final key = idempotencyKey ?? ApiClient.generateIdempotencyKey();
-    final response = await apiClient.dio.post(
-      '/driver/withdrawals',
-      data: request.toJson(),
-      options: Options(headers: {'Idempotency-Key': key}),
-    );
-    final data = response.data['data'] as Map<String, dynamic>;
-    return WithdrawalItemModel.fromJson(data);
+    try {
+      final response = await apiClient.dio.post(
+        '/driver/withdrawals',
+        data: request.toJson(),
+        options: Options(headers: {'Idempotency-Key': key}),
+      );
+      final data = response.data['data'] as Map<String, dynamic>;
+      return WithdrawalItemModel.fromJson(data);
+    } on DioException catch (e) {
+      throw Exception(ApiClient.extractErrorMessage(e));
+    }
   }
 
   Future<List<WithdrawalItemModel>> getWithdrawals() async {
@@ -68,6 +72,6 @@ class EarningsApi {
   }
 
   Future<void> cancelWithdrawal(String withdrawalId) async {
-    await apiClient.dio.delete('/driver/withdrawals/$withdrawalId');
+    await apiClient.dio.post('/driver/withdrawals/$withdrawalId/cancel');
   }
 }

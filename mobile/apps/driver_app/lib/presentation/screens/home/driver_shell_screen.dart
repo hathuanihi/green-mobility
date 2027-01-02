@@ -6,6 +6,7 @@ import '../../../data/repositories/driver_repository.dart';
 import '../../bloc/auth/auth_cubit.dart';
 import '../../bloc/auth/auth_state.dart';
 import '../earnings/earnings_screen.dart';
+import '../trip/driver_trip_history_screen.dart';
 import '../wallet/driver_carbon_screen.dart';
 import 'driver_home_screen.dart';
 
@@ -86,6 +87,51 @@ class _DriverShellScreenState extends State<DriverShellScreen> {
                       const SizedBox(height: 4),
                       Text(phone, style: const TextStyle(color: GreenColors.textSecondary)),
                     ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                InkWell(
+                  onTap: () {
+                    final apiClient = context.read<DriverRepository>().driverApi.apiClient;
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => DriverTripHistoryScreen(
+                          tripApi: TripApi(apiClient: apiClient),
+                        ),
+                      ),
+                    );
+                  },
+                  borderRadius: BorderRadius.circular(16),
+                  child: Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: GreenColors.surfaceDark,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: GreenColors.cardBorder),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.history_rounded, color: GreenColors.electricCyan, size: 24),
+                        SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Lịch sử chuyến đi',
+                                style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                              ),
+                              SizedBox(height: 2),
+                              Text(
+                                'Xem lại các cuốc xe đã chạy, thu nhập & CO₂ đóng góp',
+                                style: TextStyle(color: GreenColors.textSecondary, fontSize: 11),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(Icons.chevron_right_rounded, color: Colors.white54),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 20),

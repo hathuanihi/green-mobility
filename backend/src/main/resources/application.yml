@@ -136,7 +136,7 @@ green-mobility:
   ai:
     gemini:
       api-key: ${GEMINI_API_KEY:}
-      models: ${GEMINI_MODELS:gemini-2.5-flash,gemini-2.5-flash-lite,gemini-2.0-flash}
+      models: ${GEMINI_MODELS:gemini-3.5-flash-lite,gemini-3.8-flash}
       timeout-ms: ${GEMINI_TIMEOUT_MS:15000}
       max-tool-rounds: ${GEMINI_MAX_TOOL_ROUNDS:4}
     fraud-ml-url: ${FRAUD_ML_URL:}

@@ -8,9 +8,12 @@ import 'data/repositories/trip_repository.dart';
 import 'presentation/screens/auth/customer_login_screen.dart';
 import 'presentation/screens/booking/ride_booking_screen.dart';
 import 'presentation/screens/booking/searching_radar_screen.dart';
+import 'presentation/screens/dispute/my_disputes_screen.dart';
 import 'presentation/screens/gamification/green_leaderboard_screen.dart';
+import 'presentation/screens/payment/payment_screen.dart';
 import 'presentation/screens/reports/personal_report_screen.dart';
 import 'presentation/screens/trip/customer_active_trip_screen.dart';
+import 'presentation/screens/trip/customer_trip_history_screen.dart';
 import 'presentation/screens/wallet/eco_store_screen.dart';
 import 'presentation/screens/wallet/wallet_screen.dart';
 
@@ -293,6 +296,40 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen>
     if (!mounted) return;
 
     if (latestTrip.status == TripStatus.completed || latestTrip.status == TripStatus.cancelled) {
+      await _loadDashboard();
+      return;
+    }
+
+    final method = PaymentMethod.fromString(latestTrip.paymentMethod);
+    final awaitingPrepayment = latestTrip.status == TripStatus.requested &&
+        (method == PaymentMethod.vnpay || method == PaymentMethod.momo) &&
+        latestTrip.paymentStatus != 'PAID' &&
+        latestTrip.finalAmountVnd > 0;
+
+    if (awaitingPrepayment) {
+      final paymentApi = PaymentApi(apiClient: widget.tripRepository.tripApi.apiClient);
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (paymentCtx) => PaymentScreen(
+            tripId: latestTrip.tripId,
+            amountVnd: latestTrip.finalAmountVnd.round(),
+            initialMethod: method,
+            paymentApi: paymentApi,
+            onPaymentSuccess: () {
+              if (!paymentCtx.mounted) return;
+              Navigator.of(paymentCtx).pushReplacement(
+                MaterialPageRoute(
+                  builder: (_) => SearchingRadarScreen(
+                    trip: latestTrip,
+                    tripRepository: widget.tripRepository,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      if (!mounted) return;
       await _loadDashboard();
       return;
     }
@@ -681,6 +718,96 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen>
                 Text('Tổng số chuyến xanh: ${_carbonSummary?.totalTrips ?? 0}',
                     style: const TextStyle(color: GreenColors.primaryEmerald, fontWeight: FontWeight.w600)),
               ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          InkWell(
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => CustomerTripHistoryScreen(
+                    tripApi: widget.tripRepository.tripApi,
+                    disputeApi: DisputeApi(apiClient: widget.tripRepository.tripApi.apiClient),
+                    carbonApi: _carbonApi,
+                  ),
+                ),
+              );
+            },
+            borderRadius: BorderRadius.circular(16),
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: GreenColors.surfaceDark,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: GreenColors.cardBorder),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.history_rounded, color: GreenColors.electricCyan, size: 24),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Lịch sử chuyến đi',
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Xem lại hành trình, Chứng nhận Xanh & gửi khiếu nại',
+                          style: TextStyle(color: GreenColors.textSecondary, fontSize: 11),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.chevron_right_rounded, color: Colors.white54),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          InkWell(
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => MyDisputesScreen(
+                    disputeApi: DisputeApi(apiClient: widget.tripRepository.tripApi.apiClient),
+                  ),
+                ),
+              );
+            },
+            borderRadius: BorderRadius.circular(16),
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: GreenColors.surfaceDark,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: GreenColors.cardBorder),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.gavel_rounded, color: GreenColors.accentGold, size: 24),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Khiếu nại của tôi',
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Theo dõi trạng thái xử lý, hoàn tiền & đền bù EcoPoints',
+                          style: TextStyle(color: GreenColors.textSecondary, fontSize: 11),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.chevron_right_rounded, color: Colors.white54),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 20),

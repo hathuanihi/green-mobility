@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'package:core_model/core_model.dart';
 import 'package:core_network/core_network.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class WalletScreen extends StatefulWidget {
   final WalletApi walletApi;
@@ -19,7 +22,9 @@ class WalletScreen extends StatefulWidget {
   State<WalletScreen> createState() => _WalletScreenState();
 }
 
-class _WalletScreenState extends State<WalletScreen> {
+class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver {
+  static const _browserChannel = MethodChannel('com.greenmobility/browser');
+
   WalletBalanceModel? _balance;
   IncentiveSummaryModel? _incentiveSummary;
   List<WalletTransactionModel> _transactions = [];
@@ -27,11 +32,34 @@ class _WalletScreenState extends State<WalletScreen> {
 
   bool _isLoadingBalance = true;
   int _historyTabIndex = 0; // 0: VND, 1: PCC & Eco-Points
+  Timer? _topupPollTimer;
+  String? _activeTopupId;
+  int _activeTopupAmount = 0;
+  bool _topupDialogOpen = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadAll();
+  }
+
+  @override
+  void dispose() {
+    _topupPollTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      if (_activeTopupId != null) {
+        _checkActiveTopupStatus();
+      } else {
+        _loadAll(silent: true);
+      }
+    }
   }
 
   @override
@@ -140,17 +168,17 @@ class _WalletScreenState extends State<WalletScreen> {
                       final res = await widget.walletApi.initiateTopup(
                         selectedAmount,
                         selectedGateway,
-                        returnUrl: 'greenmobility://payment/result?topup=true',
                       );
                       if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('Đã tạo yêu cầu nạp #${res.topupId}')),
-                        );
+                        await _startExternalGatewayTopup(res, selectedGateway);
                       }
                     } catch (e) {
                       if (mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(e.toString()), backgroundColor: GreenColors.errorRed),
+                          SnackBar(
+                            content: Text(e.toString().replaceFirst('Exception: ', '')),
+                            backgroundColor: GreenColors.errorRed,
+                          ),
                         );
                       }
                     }
@@ -168,6 +196,202 @@ class _WalletScreenState extends State<WalletScreen> {
         ),
       ),
     );
+  }
+
+  Future<bool> _openExternalUrl(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return false;
+    try {
+      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+        return true;
+      }
+    } catch (e) {
+      debugPrint('[WalletScreen] url_launcher externalApplication error: $e');
+    }
+    try {
+      if (await launchUrl(uri, mode: LaunchMode.platformDefault)) {
+        return true;
+      }
+    } catch (e) {
+      debugPrint('[WalletScreen] url_launcher platformDefault error: $e');
+    }
+    try {
+      final opened = await _browserChannel.invokeMethod<bool>('openUrl', {'url': url});
+      return opened == true;
+    } catch (e) {
+      debugPrint('[WalletScreen] native browserChannel error: $e');
+      return false;
+    }
+  }
+
+  Future<void> _startExternalGatewayTopup(TopupInitiateResponse res, String gateway) async {
+    _topupPollTimer?.cancel();
+    _activeTopupId = res.topupId;
+    _activeTopupAmount = res.amountVnd;
+
+    // Tự động chuyển hướng trình duyệt sang cổng VNPay / MoMo
+    final launched = res.payUrl.isNotEmpty ? await _openExternalUrl(res.payUrl) : false;
+    if (!mounted) return;
+
+    if (!launched) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Không tự mở được trình duyệt — bạn có thể sao chép liên kết bên dưới để thanh toán.'),
+          backgroundColor: GreenColors.errorRed,
+        ),
+      );
+    }
+
+    // Polling mỗi 2 giây chờ kết quả thanh toán thực từ VNPay return/IPN
+    _topupPollTimer = Timer.periodic(const Duration(seconds: 2), (_) => _checkActiveTopupStatus());
+
+    _topupDialogOpen = true;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: GreenColors.surfaceDark,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: const BorderSide(color: GreenColors.cardBorder),
+        ),
+        title: Row(
+          children: [
+            const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2.5, color: GreenColors.primaryEmerald),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'Đang chờ thanh toán ${gateway == 'VNPAY' ? 'VNPay' : 'MoMo'}',
+                style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: GreenColors.cardDark,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: GreenColors.primaryEmerald.withValues(alpha: 0.35)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('SỐ TIỀN NẠP VÍ XANH', style: TextStyle(color: GreenColors.textSecondary, fontSize: 10, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 4),
+                  Text(
+                    GreenFormatters.currencyVnd(res.amountVnd.toDouble()),
+                    style: const TextStyle(color: GreenColors.primaryEmerald, fontSize: 22, fontWeight: FontWeight.w900),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Hoàn tất thanh toán bằng tài khoản test trên trang VNPay Sandbox. Sau khi xác thực thành công, trình duyệt sẽ tự động quay lại ứng dụng và cập nhật số dư Ví Xanh.',
+              style: TextStyle(color: Colors.white70, fontSize: 12, height: 1.45),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _openExternalUrl(res.payUrl),
+                    icon: const Icon(Icons.open_in_browser_rounded, size: 16, color: GreenColors.electricCyan),
+                    label: const Text('Mở lại VNPay', style: TextStyle(fontSize: 12, color: GreenColors.electricCyan)),
+                    style: OutlinedButton.styleFrom(
+                      side: const BorderSide(color: GreenColors.electricCyan),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  tooltip: 'Sao chép link thanh toán',
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: res.payUrl));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Đã sao chép liên kết VNPay')),
+                    );
+                  },
+                  icon: const Icon(Icons.copy_rounded, color: GreenColors.textSecondary, size: 20),
+                ),
+              ],
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              _stopTopupPolling();
+              Navigator.pop(dialogCtx);
+            },
+            child: const Text('Đóng', style: TextStyle(color: GreenColors.textSecondary)),
+          ),
+          ElevatedButton(
+            onPressed: _checkActiveTopupStatus,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: GreenColors.primaryEmerald,
+              foregroundColor: GreenColors.backgroundDark,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            child: const Text('Kiểm tra ngay', style: TextStyle(fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+    _topupDialogOpen = false;
+    _stopTopupPolling();
+  }
+
+  void _stopTopupPolling() {
+    _topupPollTimer?.cancel();
+    _topupPollTimer = null;
+    _activeTopupId = null;
+  }
+
+  Future<void> _checkActiveTopupStatus() async {
+    final topupId = _activeTopupId;
+    if (topupId == null || !mounted) return;
+    try {
+      final status = await widget.walletApi.getTopupStatus(topupId);
+      if (!mounted || _activeTopupId != topupId) return;
+
+      if (status == 'PAID') {
+        final creditedAmount = _activeTopupAmount;
+        _stopTopupPolling();
+        if (_topupDialogOpen && Navigator.of(context).canPop()) {
+          Navigator.of(context).pop();
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Nạp thành công +${GreenFormatters.currencyVnd(creditedAmount.toDouble())} qua VNPay!'),
+            backgroundColor: GreenColors.primaryDark,
+          ),
+        );
+        await _loadAll();
+      } else if (status == 'FAILED' || status == 'EXPIRED') {
+        _stopTopupPolling();
+        if (_topupDialogOpen && Navigator.of(context).canPop()) {
+          Navigator.of(context).pop();
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Giao dịch thanh toán VNPay đã bị hủy hoặc hết hạn.'),
+            backgroundColor: GreenColors.errorRed,
+          ),
+        );
+      }
+    } catch (_) {}
   }
 
   void _showConvertPccDialog() {

@@ -6,12 +6,21 @@ import { useAuth } from "@/lib/auth";
 import { useToast } from "@/components/Toast";
 import { FraudAlert, FraudStats, ApiResponse } from "@/types";
 import {
+  FRAUD_ALERT_TYPE_OPTIONS,
+  getFraudAlertTitle,
+  getFraudAlertDefaultReason,
+  getDetectionSourceLabel,
+  getMlAlgorithmLabel,
+  getFeatureContributionLabel,
+  getEvidenceFieldLabel,
+  formatEvidenceFieldValue,
+} from "@/lib/fraudLabels";
+import {
   ShieldAlert,
   ShieldCheck,
   AlertTriangle,
   Radio,
   ZapOff,
-  Navigation,
   CheckCircle,
   XCircle,
   RefreshCw,
@@ -19,8 +28,6 @@ import {
   Filter,
   User,
   Clock,
-  ExternalLink,
-  ChevronRight,
   Flame,
   Lock,
   Unlock,
@@ -28,6 +35,9 @@ import {
   PowerOff,
   BellRing,
   ShieldBan,
+  Cpu,
+  Leaf,
+  Wallet,
 } from "lucide-react";
 
 export default function FraudMonitorPage() {
@@ -55,12 +65,7 @@ export default function FraudMonitorPage() {
 
   const openAlertModal = (alert: FraudAlert) => {
     setSelectedAlert(alert);
-    const defaultReasons: Record<string, string> = {
-      GPS_SPOOFING: "Phát hiện giả lập vị trí GPS (Mock Location / nhảy cóc tọa độ) bất thường.",
-      HIGH_SPEED_ANOMALY: "Vi phạm tốc độ an toàn vượt ngưỡng 120 km/h.",
-      BATTERY_DRAIN_MISMATCH: "Lệch tiêu hao pin so với quãng đường (nghi vấn cày điểm Carbon).",
-    };
-    setEnforceReason(defaultReasons[alert.alertType] || "Vi phạm chính sách an toàn và chống gian lận.");
+    setEnforceReason(getFraudAlertDefaultReason(alert.alertType));
   };
 
   const fetchData = async () => {
@@ -183,12 +188,14 @@ export default function FraudMonitorPage() {
   };
 
   const filteredAlerts = useMemo(() => {
+    const q = searchQuery.toLowerCase();
     return alerts.filter((a) => {
       const matchSearch =
-        (a.driverName && a.driverName.toLowerCase().includes(searchQuery.toLowerCase())) ||
+        (a.driverName && a.driverName.toLowerCase().includes(q)) ||
         (a.driverPhone && a.driverPhone.includes(searchQuery)) ||
-        (a.vehiclePlate && a.vehiclePlate.toLowerCase().includes(searchQuery.toLowerCase())) ||
-        a.alertType.toLowerCase().includes(searchQuery.toLowerCase());
+        (a.vehiclePlate && a.vehiclePlate.toLowerCase().includes(q)) ||
+        a.alertType.toLowerCase().includes(q) ||
+        getFraudAlertTitle(a.alertType).toLowerCase().includes(q);
 
       const matchStatus = statusFilter === "ALL" || a.resolutionStatus === statusFilter;
       const matchType = typeFilter === "ALL" || a.alertType === typeFilter;
@@ -197,9 +204,13 @@ export default function FraudMonitorPage() {
     });
   }, [alerts, searchQuery, statusFilter, typeFilter]);
 
-  const parseDetails = (detailsStr: string) => {
+  const parseDetails = (detailsStr: string): Record<string, unknown> => {
     try {
-      return JSON.parse(detailsStr);
+      const parsed = JSON.parse(detailsStr);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+      return { reason: detailsStr };
     } catch {
       return { reason: detailsStr };
     }
@@ -213,21 +224,14 @@ export default function FraudMonitorPage() {
         return <Flame className="w-5 h-5 text-amber-400" />;
       case "BATTERY_DRAIN_MISMATCH":
         return <ZapOff className="w-5 h-5 text-yellow-400" />;
+      case "ML_ANOMALY_DETECTED":
+        return <Cpu className="w-5 h-5 text-cyan-400" />;
+      case "CARBON_FARMING":
+        return <Leaf className="w-5 h-5 text-emerald-400" />;
+      case "WALLET_ANOMALY":
+        return <Wallet className="w-5 h-5 text-purple-400" />;
       default:
         return <AlertTriangle className="w-5 h-5 text-rose-400" />;
-    }
-  };
-
-  const getAlertTitle = (type: string) => {
-    switch (type) {
-      case "GPS_SPOOFING":
-        return "Nghi vấn Giả lập GPS (Mock Location)";
-      case "HIGH_SPEED_ANOMALY":
-        return "Cảnh báo Tốc độ Bất thường";
-      case "BATTERY_DRAIN_MISMATCH":
-        return "Lệch Tiêu hao Pin vs Quãng đường";
-      default:
-        return type;
     }
   };
 
@@ -239,16 +243,16 @@ export default function FraudMonitorPage() {
           <div className="flex items-center gap-2.5">
             <span className="px-2.5 py-1 rounded-md text-xs font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/20 flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
-              Safety & Anti-Fraud
+              An Toàn &amp; Chống Gian Lận
             </span>
-            <span className="text-xs text-slate-400">• Giám sát Thuật toán Real-time</span>
+            <span className="text-xs text-slate-400">• Giám sát thời gian thực</span>
           </div>
           <h1 className="text-3xl font-extrabold text-white tracking-tight mt-2 flex items-center gap-3">
             <ShieldAlert className="w-8 h-8 text-rose-400" />
-            Giám sát Gian Lận & An Toàn GPS
+            Giám sát Gian Lận &amp; An Toàn GPS
           </h1>
           <p className="text-slate-400 text-sm mt-1">
-            Tự động phát hiện Mock Location, teleportation, vi phạm tốc độ và khống hành trình nhận điểm Carbon
+            Tự động phát hiện giả lập GPS, nhảy cóc tọa độ, vượt quá tốc độ an toàn và khống hành trình nhận điểm Carbon
           </p>
         </div>
 
@@ -266,14 +270,18 @@ export default function FraudMonitorPage() {
       {mlStatus && (
         <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-2xl bg-slate-900/60 border border-cyan-500/20">
           <div className="space-y-1 text-xs">
-            <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-mono text-[10px]">
-                {mlStatus.algorithm}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-2.5 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-semibold text-[11px]">
+                {getMlAlgorithmLabel(mlStatus.algorithm)}
               </span>
-              <span className="font-bold text-white">{mlStatus.activeModelVersion}</span>
+              <span className="text-slate-400">Phiên bản:</span>
+              <span className="font-semibold text-white">{mlStatus.activeModelVersion}</span>
             </div>
-            <p className="text-slate-400 font-mono">
-              T={mlStatus.numTrees} cây • ψ={mlStatus.subsampleSize} • Mẫu huấn luyện: {mlStatus.trainingSampleCount} • Ngưỡng bất thường: {mlStatus.contaminationThreshold}
+            <p className="text-slate-400">
+              Số cây quyết định: <strong className="text-slate-200">{mlStatus.numTrees}</strong> • Kích thước mẫu con:{" "}
+              <strong className="text-slate-200">{mlStatus.subsampleSize}</strong> • Mẫu huấn luyện:{" "}
+              <strong className="text-slate-200">{mlStatus.trainingSampleCount}</strong> • Ngưỡng bất thường:{" "}
+              <strong className="text-cyan-300">{mlStatus.contaminationThreshold}</strong>
             </p>
           </div>
           {!isReadOnly && (
@@ -283,7 +291,7 @@ export default function FraudMonitorPage() {
               className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 text-xs font-semibold disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isRetraining ? "animate-spin" : ""}`} />
-              {isRetraining ? "Đang huấn luyện…" : "Huấn luyện lại ML"}
+              {isRetraining ? "Đang huấn luyện…" : "Huấn luyện lại mô hình AI"}
             </button>
           )}
         </div>
@@ -304,7 +312,7 @@ export default function FraudMonitorPage() {
 
         <div className="bg-slate-900/60 border border-rose-500/20 rounded-2xl p-5 backdrop-blur-md group hover:border-rose-500/40 transition">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-rose-400 uppercase tracking-wider">Chờ Xử Lý (Pending)</span>
+            <span className="text-xs font-semibold text-rose-400 uppercase tracking-wider">Chờ Xử Lý</span>
             <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400">
               <AlertTriangle className="w-5 h-5" />
             </div>
@@ -359,9 +367,9 @@ export default function FraudMonitorPage() {
               className="bg-transparent text-rose-400 font-medium focus:outline-none cursor-pointer"
             >
               <option value="ALL" className="bg-slate-900 text-white">Tất cả</option>
-              <option value="PENDING" className="bg-slate-900 text-white">Chờ xử lý (Pending)</option>
-              <option value="RESOLVED" className="bg-slate-900 text-white">Đã giải quyết (Resolved)</option>
-              <option value="DISMISSED" className="bg-slate-900 text-white">Bỏ qua (Dismissed)</option>
+              <option value="PENDING" className="bg-slate-900 text-white">Chờ xử lý</option>
+              <option value="RESOLVED" className="bg-slate-900 text-white">Đã giải quyết</option>
+              <option value="DISMISSED" className="bg-slate-900 text-white">Đã bỏ qua</option>
             </select>
           </div>
 
@@ -372,10 +380,11 @@ export default function FraudMonitorPage() {
               onChange={(e) => setTypeFilter(e.target.value)}
               className="bg-transparent text-rose-400 font-medium focus:outline-none cursor-pointer"
             >
-              <option value="ALL" className="bg-slate-900 text-white">Tất cả loại</option>
-              <option value="GPS_SPOOFING" className="bg-slate-900 text-white">GPS Mocking</option>
-              <option value="HIGH_SPEED_ANOMALY" className="bg-slate-900 text-white">Quá tốc độ</option>
-              <option value="BATTERY_DRAIN_MISMATCH" className="bg-slate-900 text-white">Lệch pin kWh</option>
+              {FRAUD_ALERT_TYPE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value} className="bg-slate-900 text-white">
+                  {opt.label}
+                </option>
+              ))}
             </select>
           </div>
         </div>
@@ -387,9 +396,9 @@ export default function FraudMonitorPage() {
           <table className="w-full text-left text-sm text-slate-300">
             <thead className="bg-slate-800/60 text-xs uppercase font-semibold text-slate-400 border-b border-slate-800">
               <tr>
-                <th className="px-6 py-4">Loại Cảnh báo & Rủi ro</th>
-                <th className="px-6 py-4">Tài xế & Phương tiện</th>
-                <th className="px-6 py-4">Chi tiết Phát hiện (Telemetries)</th>
+                <th className="px-6 py-4">Loại Cảnh báo &amp; Rủi ro</th>
+                <th className="px-6 py-4">Tài xế &amp; Phương tiện</th>
+                <th className="px-6 py-4">Chi tiết Phát hiện</th>
                 <th className="px-6 py-4">Thời gian</th>
                 <th className="px-6 py-4 text-center">Trạng thái</th>
                 <th className="px-6 py-4 text-right">Xử lý</th>
@@ -424,9 +433,9 @@ export default function FraudMonitorPage() {
                           </div>
                           <div>
                             <div className="font-semibold text-white">
-                              {getAlertTitle(a.alertType)}
+                              {getFraudAlertTitle(a.alertType)}
                             </div>
-                            <div className="mt-1 flex items-center gap-2">
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5">
                               <span
                                 className={`px-2 py-0.5 rounded text-[11px] font-bold ${
                                   a.riskScore >= 90
@@ -436,8 +445,13 @@ export default function FraudMonitorPage() {
                                     : "bg-blue-500/20 text-blue-400 border border-blue-500/30"
                                 }`}
                               >
-                                Risk Score: {a.riskScore}%
+                                Mức rủi ro: {a.riskScore}%
                               </span>
+                              {a.detectionSource && (
+                                <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-cyan-500/10 text-cyan-300 border border-cyan-500/20">
+                                  {getDetectionSourceLabel(a.detectionSource)}
+                                </span>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -477,16 +491,16 @@ export default function FraudMonitorPage() {
 
                       <td className="px-6 py-4 max-w-xs">
                         <div className="text-xs text-slate-300 line-clamp-2 leading-relaxed">
-                          {details.reason || a.details}
+                          {typeof details.reason === "string" ? details.reason : a.details}
                         </div>
-                        {details.speed_recorded && (
-                          <div className="text-[11px] text-amber-400 mt-1 font-mono">
-                            ⚡ Tốc độ ghi nhận: {details.speed_recorded}
+                        {details.speed_recorded != null && (
+                          <div className="text-[11px] text-amber-400 mt-1">
+                            ⚡ Tốc độ ghi nhận: {String(details.speed_recorded)}
                           </div>
                         )}
-                        {details.app && (
-                          <div className="text-[11px] text-rose-400 mt-0.5 font-mono">
-                            📱 Ứng dụng gian lận: {details.app}
+                        {details.app != null && (
+                          <div className="text-[11px] text-rose-400 mt-0.5">
+                            📱 Nguồn nghi vấn: {String(details.app)}
                           </div>
                         )}
                       </td>
@@ -558,9 +572,11 @@ export default function FraudMonitorPage() {
                 </div>
                 <div>
                   <h3 className="font-bold text-lg text-white">
-                    {getAlertTitle(selectedAlert.alertType)}
+                    {getFraudAlertTitle(selectedAlert.alertType)}
                   </h3>
-                  <p className="text-xs text-slate-400 font-mono">ID: {selectedAlert.id}</p>
+                  <p className="text-xs text-slate-400">
+                    Mã cảnh báo: <span className="font-mono text-slate-300">{selectedAlert.id}</span>
+                  </p>
                 </div>
               </div>
               <button
@@ -579,7 +595,7 @@ export default function FraudMonitorPage() {
                   <div className="mt-1 flex items-center gap-1.5 font-semibold">
                     {selectedAlert.driverAccountStatus === "SUSPENDED" ? (
                       <span className="text-rose-400 flex items-center gap-1">
-                        <Lock className="w-3.5 h-3.5" /> ĐÃ KHÓA (SUSPENDED)
+                        <Lock className="w-3.5 h-3.5" /> Đã tạm khóa
                       </span>
                     ) : (
                       <span className="text-emerald-400 flex items-center gap-1">
@@ -595,17 +611,17 @@ export default function FraudMonitorPage() {
                     {selectedAlert.driverShiftActive ? (
                       <span className="text-emerald-400">● Đang trực tuyến</span>
                     ) : (
-                      <span className="text-slate-400">○ Ngoại tuyến (Offline)</span>
+                      <span className="text-slate-400">○ Ngoại tuyến</span>
                     )}
                   </div>
                 </div>
 
                 <div className="bg-slate-800/40 p-3 rounded-xl border border-slate-800">
-                  <span className="text-[11px] text-slate-400">Ví Carbon & Điểm Xanh</span>
+                  <span className="text-[11px] text-slate-400">Ví Carbon &amp; Điểm Xanh</span>
                   <div className="mt-1 font-semibold">
                     {selectedAlert.carbonWalletFrozen ? (
                       <span className="text-amber-300 flex items-center gap-1">
-                        <Snowflake className="w-3.5 h-3.5" /> ĐANG ĐÓNG BĂNG
+                        <Snowflake className="w-3.5 h-3.5" /> Đang đóng băng
                       </span>
                     ) : (
                       <span className="text-emerald-400">Hoạt động bình thường</span>
@@ -617,7 +633,7 @@ export default function FraudMonitorPage() {
               {/* Driver & Risk Info */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="bg-slate-800/40 p-3 rounded-xl border border-slate-800">
-                  <span className="text-xs text-slate-400">Tài xế vi phạm</span>
+                  <span className="text-xs text-slate-400">Tài xế liên quan</span>
                   <p className="font-semibold text-white mt-1">{selectedAlert.driverName}</p>
                   <p className="text-xs text-slate-400">
                     {selectedAlert.driverPhone}
@@ -626,25 +642,58 @@ export default function FraudMonitorPage() {
                 </div>
 
                 <div className="bg-slate-800/40 p-3 rounded-xl border border-slate-800">
-                  <span className="text-xs text-slate-400">Risk Score Đánh giá</span>
+                  <span className="text-xs text-slate-400">Điểm rủi ro đánh giá</span>
                   <p className="text-xl font-bold text-rose-400 mt-1">{selectedAlert.riskScore}%</p>
                 </div>
               </div>
 
-              {/* Evidence JSONB */}
+              {/* Evidence Details */}
               <div className="bg-slate-800/40 p-4 rounded-xl border border-slate-800">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                    Bằng chứng vi phạm thuật toán (JSONB)
+                    Chi tiết Bằng chứng Phát hiện
                   </span>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
-                    {selectedAlert.detectionSource || "RULE_ENGINE"}
-                    {selectedAlert.mlAnomalyScore != null ? ` • score=${selectedAlert.mlAnomalyScore}` : ""}
+                  <span className="px-2.5 py-0.5 rounded text-[11px] font-medium bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                    {getDetectionSourceLabel(selectedAlert.detectionSource)}
+                    {selectedAlert.mlAnomalyScore != null
+                      ? ` • Điểm bất thường: ${selectedAlert.mlAnomalyScore}`
+                      : ""}
                   </span>
                 </div>
-                <div className="mt-2 text-slate-200 leading-relaxed bg-slate-950 p-3 rounded-lg font-mono text-xs border border-slate-800 break-all">
-                  {selectedAlert.details}
-                </div>
+                {(() => {
+                  const parsed = parseDetails(selectedAlert.details);
+                  const reasonText =
+                    typeof parsed.reason === "string" ? parsed.reason : null;
+                  const extraEntries = Object.entries(parsed).filter(
+                    ([k, v]) => k !== "reason" && v !== null && v !== undefined && v !== ""
+                  );
+                  return (
+                    <div className="mt-3 space-y-3">
+                      {reasonText && (
+                        <div className="text-slate-100 leading-relaxed bg-slate-950/80 p-3 rounded-lg text-xs border border-slate-800">
+                          {reasonText}
+                        </div>
+                      )}
+                      {extraEntries.length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {extraEntries.map(([k, v]) => (
+                            <div
+                              key={k}
+                              className="bg-slate-950/70 px-3 py-2 rounded-lg border border-slate-800/80"
+                            >
+                              <div className="text-[10px] text-slate-400">
+                                {getEvidenceFieldLabel(k)}
+                              </div>
+                              <div className="text-xs font-medium text-slate-200 mt-0.5 break-words">
+                                {formatEvidenceFieldValue(k, v)}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
                 {selectedAlert.featureContributions && (() => {
                   try {
                     const parsed = JSON.parse(selectedAlert.featureContributions) as Record<string, number>;
@@ -653,13 +702,13 @@ export default function FraudMonitorPage() {
                     return (
                       <div className="mt-3 pt-3 border-t border-slate-700/60 space-y-1.5">
                         <p className="text-[11px] font-semibold text-cyan-300">
-                          Giải thích XAI — Mức đóng góp đặc trưng Isolation Forest
+                          Phân tích AI — Mức độ ảnh hưởng của từng yếu tố
                         </p>
                         {entries.map(([k, v]) => (
                           <div key={k} className="space-y-0.5">
-                            <div className="flex justify-between text-[10px] font-mono text-slate-300">
-                              <span>{k}</span>
-                              <span>{Number(v).toFixed(1)}%</span>
+                            <div className="flex justify-between text-[11px] text-slate-300">
+                              <span>{getFeatureContributionLabel(k)}</span>
+                              <span className="font-semibold text-cyan-300">{Number(v).toFixed(1)}%</span>
                             </div>
                             <div className="h-1.5 rounded-full bg-slate-900 overflow-hidden">
                               <div className="h-full bg-cyan-400" style={{ width: `${Math.min(100, Number(v))}%` }} />
@@ -680,7 +729,7 @@ export default function FraudMonitorPage() {
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-rose-300 uppercase tracking-wider flex items-center gap-1.5">
                       <ShieldBan className="w-4 h-4" />
-                      Chế tài xử lý tài xế (Áp dụng tức thì & ghi Audit Log)
+                      Chế tài xử lý tài xế (Áp dụng tức thì &amp; lưu nhật ký)
                     </span>
                   </div>
 

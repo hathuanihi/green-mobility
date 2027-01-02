@@ -98,7 +98,13 @@ class _BannerOverlayWidgetState extends State<_BannerOverlayWidget>
     if (upper.contains('FRAUD') || upper.contains('CANCEL') || upper.contains('REJECT')) {
       return GreenColors.errorRed;
     }
-    if (upper.contains('DISPATCH') || upper.contains('ARRIVED') || upper.contains('WITHDRAWAL')) {
+    if (upper.contains('DISPUTE_RESOLVED')) {
+      return GreenColors.primaryEmerald;
+    }
+    if (upper.contains('DISPUTE') ||
+        upper.contains('DISPATCH') ||
+        upper.contains('ARRIVED') ||
+        upper.contains('WITHDRAWAL')) {
       return GreenColors.accentGold;
     }
     return GreenColors.primaryEmerald;
@@ -107,6 +113,7 @@ class _BannerOverlayWidgetState extends State<_BannerOverlayWidget>
   IconData _iconFor(String t) {
     final upper = t.toUpperCase();
     if (upper.contains('FRAUD')) return Icons.shield_outlined;
+    if (upper.contains('DISPUTE')) return Icons.gavel_rounded;
     if (upper.contains('CARBON') || upper.contains('COMPLETED')) return Icons.eco_rounded;
     if (upper.contains('DISPATCH')) return Icons.electric_bolt_rounded;
     if (upper.contains('ARRIVED') || upper.contains('MATCHED')) return Icons.directions_car_filled_rounded;

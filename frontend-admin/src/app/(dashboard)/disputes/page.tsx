@@ -16,6 +16,7 @@ import {
   resolveDispute,
 } from "@/lib/disputeService";
 import { formatCurrency, formatDateTime } from "@/lib/formatters";
+import { getFraudAlertTitle, getDetectionSourceLabel } from "@/lib/fraudLabels";
 import { AlertTriangle, CheckCircle2, Route, X } from "lucide-react";
 
 const STATUS_BADGE: Record<string, string> = {
@@ -247,7 +248,7 @@ export default function DisputesPage() {
                 </p>
                 {detail.fraudAlerts.map((a) => (
                   <p key={a.id} className="text-rose-200/80">
-                    • {a.alertType} ({a.detectionSource}) — Risk {a.riskScore}%
+                    • {getFraudAlertTitle(a.alertType)} ({getDetectionSourceLabel(a.detectionSource)}) — Mức rủi ro {a.riskScore}%
                   </p>
                 ))}
               </div>

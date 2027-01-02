@@ -55,6 +55,11 @@ public class TopupService {
 
     @Transactional
     public TopupDtos.TopupResponse createTopup(UUID userId, long amountVnd, String gatewayName) {
+        return createTopup(userId, amountVnd, gatewayName, "127.0.0.1", null);
+    }
+
+    @Transactional
+    public TopupDtos.TopupResponse createTopup(UUID userId, long amountVnd, String gatewayName, String clientIp, String returnUrl) {
         long min = settingsService.getTopupMinVnd();
         long max = settingsService.getTopupMaxVnd();
 
@@ -84,12 +89,13 @@ public class TopupService {
         TopupRequest saved = topupRepository.save(topup);
 
         PaymentGateway gateway = paymentService.selectGateway(normalizedGateway);
+        String resolvedIp = (clientIp != null && !clientIp.isBlank()) ? clientIp : "127.0.0.1";
         CheckoutRequest req = new CheckoutRequest(
                 txnRef,
                 amountVnd,
                 "Nap tien Vi Xanh Green Mobility",
-                "127.0.0.1",
-                null,
+                resolvedIp,
+                returnUrl,
                 expiresAt
         );
 

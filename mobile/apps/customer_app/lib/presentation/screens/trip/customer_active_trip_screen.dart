@@ -7,6 +7,8 @@ import 'package:core_model/core_model.dart';
 import 'package:core_network/core_network.dart';
 import 'package:core_ui/core_ui.dart';
 import '../../../data/repositories/trip_repository.dart';
+import '../booking/place_search_sheet.dart';
+import '../dispute/trip_dispute_sheet.dart';
 import '../payment/impact_receipt_screen.dart';
 import '../payment/payment_screen.dart';
 
@@ -27,6 +29,7 @@ class CustomerActiveTripScreen extends StatefulWidget {
 class _CustomerActiveTripScreenState extends State<CustomerActiveTripScreen>
     with SingleTickerProviderStateMixin {
   late String _currentStatus;
+  late String _paymentStatus;
   bool _isCancelling = false;
 
   // Stomp & Fallback Polling
@@ -66,17 +69,22 @@ class _CustomerActiveTripScreenState extends State<CustomerActiveTripScreen>
   void initState() {
     super.initState();
     _currentStatus = widget.trip.status;
+    _paymentStatus = widget.trip.paymentStatus;
     _showArrivedBanner = _currentStatus == TripStatus.arrived;
 
     // Giữ null nếu chưa có tọa độ thật từ Backend/Swagger để bản đồ tự căn khung ngay khi nhận tọa độ thật
     _driverLat = widget.trip.driver?.currentLat;
     _driverLng = widget.trip.driver?.currentLng;
-    _customerLat = _currentStatus == TripStatus.inTrip
-        ? (_driverLat ?? widget.trip.pickupLat)
-        : widget.trip.pickupLat;
-    _customerLng = _currentStatus == TripStatus.inTrip
-        ? (_driverLng ?? widget.trip.pickupLng)
-        : widget.trip.pickupLng;
+    _customerLat = _currentStatus == TripStatus.completed
+        ? widget.trip.dropoffLat
+        : (_currentStatus == TripStatus.inTrip
+            ? (_driverLat ?? widget.trip.pickupLat)
+            : widget.trip.pickupLat);
+    _customerLng = _currentStatus == TripStatus.completed
+        ? widget.trip.dropoffLng
+        : (_currentStatus == TripStatus.inTrip
+            ? (_driverLng ?? widget.trip.pickupLng)
+            : widget.trip.pickupLng);
     _prevLat = _driverLat ?? widget.trip.pickupLat;
     _prevLng = _driverLng ?? widget.trip.pickupLng;
     _targetLat = _prevLat;
@@ -209,7 +217,10 @@ class _CustomerActiveTripScreenState extends State<CustomerActiveTripScreen>
     if (sim.driverLat != null && sim.driverLng != null) {
       _animateDriverMarker(sim.driverLat!, sim.driverLng!, null);
     }
-    if (sim.customerLat != null && sim.customerLng != null) {
+    if (_currentStatus == TripStatus.completed) {
+      _customerLat = widget.trip.dropoffLat;
+      _customerLng = widget.trip.dropoffLng;
+    } else if (sim.customerLat != null && sim.customerLng != null) {
       _customerLat = sim.customerLat!;
       _customerLng = sim.customerLng!;
     } else if (_currentStatus == TripStatus.inTrip && sim.driverLat != null && sim.driverLng != null) {
@@ -300,6 +311,14 @@ class _CustomerActiveTripScreenState extends State<CustomerActiveTripScreen>
       _fetchTrackingSnapshot();
     } else if (newStatus == TripStatus.completed) {
       HapticFeedback.heavyImpact();
+      _fallbackPollingTimer?.cancel();
+      setState(() {
+        _customerLat = widget.trip.dropoffLat;
+        _customerLng = widget.trip.dropoffLng;
+        _driverLat = widget.trip.dropoffLat;
+        _driverLng = widget.trip.dropoffLng;
+      });
+      PlaceSearchSheet.recordCompletedDropoff(widget.trip.dropoffLat, widget.trip.dropoffLng);
       _handleTripCompletedNavigation();
     } else if (newStatus == TripStatus.cancelled) {
       _showCancellationDialog(message ?? 'Chuyến đi đã bị hủy');
@@ -389,13 +408,43 @@ class _CustomerActiveTripScreenState extends State<CustomerActiveTripScreen>
     );
   }
 
+  Future<void> _openDirectOnlinePayment() async {
+    final method = PaymentMethod.fromString(widget.trip.paymentMethod);
+    final paymentApi = PaymentApi(apiClient: widget.tripRepository.tripApi.apiClient);
+
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (paymentCtx) => PaymentScreen(
+          tripId: widget.trip.tripId,
+          amountVnd: widget.trip.finalAmountVnd.round(),
+          initialMethod: method,
+          paymentApi: paymentApi,
+          onPaymentSuccess: () {
+            if (mounted) {
+              setState(() => _paymentStatus = 'PAID');
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('Đã thanh toán chuyến đi qua ${PaymentMethod.getLabel(method.value)} thành công!'),
+                  backgroundColor: GreenColors.primaryDark,
+                ),
+              );
+            }
+            if (paymentCtx.mounted) {
+              Navigator.of(paymentCtx).pop();
+            }
+          },
+        ),
+      ),
+    );
+  }
+
   void _handleTripCompletedNavigation() {
     final apiClient = widget.tripRepository.tripApi.apiClient;
     final paymentApi = PaymentApi(apiClient: apiClient);
     final carbonApi = CarbonApi(apiClient: apiClient);
 
     final method = PaymentMethod.fromString(widget.trip.paymentMethod);
-    final needsCheckout = widget.trip.paymentStatus != 'PAID' &&
+    final needsCheckout = _paymentStatus != 'PAID' &&
         widget.trip.finalAmountVnd > 0 &&
         method != PaymentMethod.cash;
 
@@ -480,6 +529,21 @@ class _CustomerActiveTripScreenState extends State<CustomerActiveTripScreen>
           onPressed: () => Navigator.of(context).maybePop(),
         ),
         actions: [
+          IconButton(
+            tooltip: 'Khiếu nại / Báo cáo sự cố',
+            icon: const Icon(Icons.flag_outlined, color: GreenColors.accentGold),
+            onPressed: () {
+              showModalBottomSheet<void>(
+                context: context,
+                isScrollControlled: true,
+                backgroundColor: Colors.transparent,
+                builder: (_) => TripDisputeSheet(
+                  tripId: trip.tripId,
+                  disputeApi: DisputeApi(apiClient: widget.tripRepository.tripApi.apiClient),
+                ),
+              );
+            },
+          ),
           IconButton(
             icon: const Icon(Icons.help_outline, color: Colors.white70),
             onPressed: () {
@@ -815,6 +879,57 @@ class _CustomerActiveTripScreenState extends State<CustomerActiveTripScreen>
                         ),
                       ],
                     ),
+                    if ((trip.paymentMethod.toUpperCase() == 'VNPAY' ||
+                            trip.paymentMethod.toUpperCase() == 'MOMO') &&
+                        trip.finalAmountVnd > 0) ...[
+                      const SizedBox(height: 12),
+                      if (_paymentStatus == 'PAID')
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: GreenColors.primaryEmerald.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: GreenColors.primaryEmerald.withValues(alpha: 0.45)),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(Icons.check_circle_rounded, color: GreenColors.primaryEmerald, size: 18),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Đã thanh toán qua ${trip.paymentMethod.toUpperCase()}',
+                                style: const TextStyle(
+                                  color: GreenColors.primaryEmerald,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton.icon(
+                            onPressed: _openDirectOnlinePayment,
+                            icon: const Icon(Icons.payment_rounded, size: 18, color: GreenColors.backgroundDark),
+                            label: Text(
+                              'THANH TOÁN ${trip.paymentMethod.toUpperCase()} NGAY',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13,
+                                color: GreenColors.backgroundDark,
+                              ),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: GreenColors.electricCyan,
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                          ),
+                        ),
+                    ],
                   ],
                 ),
               ),

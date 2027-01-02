@@ -131,24 +131,126 @@ public class GatewayCallbackController {
         return Map.of("RspCode", "00", "Message", "Confirm Success");
     }
 
-    @GetMapping("/payments/vnpay/return")
-    public ResponseEntity<Void> handleVnPayReturn(@RequestParam Map<String, String> params) {
+    @GetMapping(value = "/payments/vnpay/return", produces = MediaType.TEXT_HTML_VALUE)
+    public ResponseEntity<String> handleVnPayReturn(@RequestParam Map<String, String> params, HttpServletRequest request) {
+        String clientIp = getClientIp(request);
         String txnRef = params.get("vnp_TxnRef");
-        UUID targetId = null;
+        IpnResult result = vnPayGateway.verifyIpn(params, null);
 
-        if (txnRef != null) {
-            if (txnRef.startsWith("TOPUP")) {
-                targetId = topupRepository.findByGatewayTxnRef(txnRef).map(TopupRequest::getId).orElse(null);
+        String payloadJson = "";
+        try {
+            payloadJson = objectMapper.writeValueAsString(params);
+        } catch (Exception ignored) {}
+
+        UUID targetId = null;
+        boolean settledSuccess = false;
+        long amountVnd = result.amountVnd();
+        String statusText;
+
+        if (!result.isValidSignature()) {
+            recordWebhook("VNPAY", txnRef, payloadJson, false, "RETURN_REJECTED_SIGNATURE", clientIp);
+            statusText = "Chữ ký xác thực VNPay không hợp lệ.";
+        } else if (txnRef != null && txnRef.startsWith("TOPUP")) {
+            Optional<TopupRequest> topupOpt = topupRepository.findByGatewayTxnRef(txnRef);
+            if (topupOpt.isPresent()) {
+                TopupRequest topup = topupOpt.get();
+                targetId = topup.getId();
+                amountVnd = topup.getAmountVnd();
+                if ("PAID".equals(topup.getStatus())) {
+                    settledSuccess = true;
+                    statusText = "Giao dịch nạp tiền đã được ghi nhận vào Ví Xanh.";
+                } else if (topup.getAmountVnd() == result.amountVnd() && result.isSuccess()) {
+                    topupService.settleTopup(txnRef, result.gatewayTransactionNo());
+                    recordWebhook("VNPAY", txnRef, payloadJson, true, "RETURN_APPLIED", clientIp);
+                    settledSuccess = true;
+                    statusText = "Nạp tiền vào Ví Xanh thành công!";
+                } else {
+                    topup.setStatus("FAILED");
+                    topupRepository.save(topup);
+                    recordWebhook("VNPAY", txnRef, payloadJson, true, "RETURN_FAILED_" + result.responseCode(), clientIp);
+                    statusText = "Giao dịch nạp tiền chưa hoàn tất hoặc đã bị hủy (Mã: " + result.responseCode() + ").";
+                }
             } else {
-                targetId = paymentRepository.findByGatewayAndGatewayTxnRef("VNPAY", txnRef).map(Payment::getId).orElse(null);
+                statusText = "Không tìm thấy yêu cầu nạp tiền tương ứng.";
             }
+        } else if (txnRef != null) {
+            Optional<Payment> paymentOpt = paymentRepository.findByGatewayAndGatewayTxnRef("VNPAY", txnRef);
+            if (paymentOpt.isPresent()) {
+                Payment payment = paymentOpt.get();
+                targetId = payment.getId();
+                amountVnd = payment.getAmountVnd();
+                if ("PAID".equals(payment.getStatus())) {
+                    settledSuccess = true;
+                    statusText = "Thanh toán chuyến đi đã được xác nhận.";
+                } else if (payment.getAmountVnd() == result.amountVnd() && result.isSuccess()) {
+                    paymentService.settle(payment.getId(), "VNPAY_RETURN", result.gatewayTransactionNo());
+                    recordWebhook("VNPAY", txnRef, payloadJson, true, "RETURN_APPLIED", clientIp);
+                    settledSuccess = true;
+                    statusText = "Thanh toán chuyến đi qua VNPay thành công!";
+                } else {
+                    payment.setStatus("FAILED");
+                    payment.setFailureCode(result.responseCode());
+                    payment.setFailureMessage(result.message());
+                    paymentRepository.save(payment);
+                    recordWebhook("VNPAY", txnRef, payloadJson, true, "RETURN_FAILED_" + result.responseCode(), clientIp);
+                    statusText = "Thanh toán chưa hoàn tất hoặc đã bị hủy (Mã: " + result.responseCode() + ").";
+                }
+            } else {
+                statusText = "Không tìm thấy giao dịch thanh toán tương ứng.";
+            }
+        } else {
+            statusText = "Thiếu mã tham chiếu giao dịch VNPay.";
         }
 
         String deepLink = gatewayProperties.getAppReturnScheme() +
-                "?gateway=VNPAY&ref=" + (txnRef != null ? txnRef : "") +
+                "?gateway=VNPAY&status=" + (settledSuccess ? "SUCCESS" : "FAILED") +
+                "&ref=" + (txnRef != null ? txnRef : "") +
                 (targetId != null ? "&paymentId=" + targetId : "");
 
-        return ResponseEntity.status(HttpStatus.FOUND).location(URI.create(deepLink)).build();
+        String html = """
+                <!DOCTYPE html>
+                <html lang="vi">
+                <head>
+                    <meta charset="UTF-8" />
+                    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+                    <title>Kết quả thanh toán VNPay — Green Mobility</title>
+                    <style>
+                        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #020617; color: #f8fafc; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 20px; box-sizing: border-box; }
+                        .card { background: #0f172a; border: 1px solid %s; border-radius: 20px; padding: 28px 24px; max-width: 380px; width: 100%%; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.5); }
+                        .icon { font-size: 48px; margin-bottom: 12px; }
+                        h2 { margin: 0 0 8px; font-size: 20px; color: %s; }
+                        .amount { font-size: 26px; font-weight: 800; color: #f8fafc; margin: 12px 0; }
+                        p { color: #94a3b8; font-size: 13px; line-height: 1.5; margin: 6px 0; }
+                        .btn { display: inline-block; margin-top: 20px; width: 100%%; padding: 14px 18px; background: #10b981; color: #022c22; font-weight: 700; text-decoration: none; border-radius: 12px; box-sizing: border-box; }
+                    </style>
+                </head>
+                <body>
+                    <div class="card">
+                        <div class="icon">%s</div>
+                        <h2>%s</h2>
+                        <div class="amount">%,d VNĐ</div>
+                        <p>%s</p>
+                        <p>Mã giao dịch: <code>%s</code></p>
+                        <a class="btn" href="%s">Quay lại ứng dụng Green Mobility</a>
+                    </div>
+                    <script>
+                        setTimeout(function() { window.location.href = "%s"; }, 700);
+                    </script>
+                </body>
+                </html>
+                """.formatted(
+                settledSuccess ? "#10b981" : "#f43f5e",
+                settledSuccess ? "#34d399" : "#fb7185",
+                settledSuccess ? "✅" : "⚠️",
+                settledSuccess ? "Thanh toán thành công!" : "Thanh toán chưa hoàn tất",
+                amountVnd,
+                statusText,
+                txnRef != null ? txnRef : "N/A",
+                deepLink,
+                deepLink
+        );
+
+        return ResponseEntity.ok().contentType(MediaType.TEXT_HTML).body(html);
     }
 
     @PostMapping(value = "/payments/momo/ipn", consumes = MediaType.APPLICATION_JSON_VALUE)

@@ -6,6 +6,7 @@ import com.greenmobility.modules.payment.dto.CheckoutResponse;
 import com.greenmobility.modules.payment.dto.PaymentDto;
 import com.greenmobility.modules.payment.dto.PaymentMethodDto;
 import com.greenmobility.common.platform.service.IdempotencyService;
+import com.greenmobility.modules.payment.gateway.GatewayProperties;
 import com.greenmobility.modules.payment.service.PaymentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -26,10 +27,14 @@ public class PaymentController {
 
     private final PaymentService paymentService;
     private final IdempotencyService idempotencyService;
+    private final GatewayProperties gatewayProperties;
 
-    public PaymentController(PaymentService paymentService, IdempotencyService idempotencyService) {
+    public PaymentController(PaymentService paymentService,
+                             IdempotencyService idempotencyService,
+                             GatewayProperties gatewayProperties) {
         this.paymentService = paymentService;
         this.idempotencyService = idempotencyService;
+        this.gatewayProperties = gatewayProperties;
     }
 
     @Operation(summary = "Lấy danh sách phương thức thanh toán khả dụng")
@@ -59,7 +64,8 @@ public class PaymentController {
             HttpServletRequest request) {
 
         String method = body.getOrDefault("method", "CASH");
-        String clientIp = request.getRemoteAddr();
+        String clientIp = extractClientIp(request);
+        String returnUrl = resolveReturnUrl(request, method);
 
         return idempotencyService.executeWithIdempotency(
                 idempotencyKey,
@@ -68,10 +74,37 @@ public class PaymentController {
                 body,
                 (Class<ApiResponse<CheckoutResponse>>) (Class<?>) ApiResponse.class,
                 () -> {
-                    CheckoutResponse response = paymentService.createCheckout(currentUser.getId(), tripId, method, clientIp);
+                    CheckoutResponse response = paymentService.createCheckout(
+                            currentUser.getId(), tripId, method, clientIp, returnUrl);
                     return ResponseEntity.ok(ApiResponse.ok("Khởi tạo thanh toán thành công", response));
                 }
         );
+    }
+
+    private String resolveReturnUrl(HttpServletRequest req, String method) {
+        String configuredBase = gatewayProperties.getPublicBaseUrl();
+        String baseUrl;
+        if (configuredBase != null && configuredBase.startsWith("https://") && !configuredBase.contains("replace_with")) {
+            baseUrl = configuredBase;
+        } else {
+            String host = req.getHeader("Host");
+            if (host != null && !host.isBlank()) {
+                baseUrl = req.getScheme() + "://" + host;
+            } else {
+                baseUrl = configuredBase != null ? configuredBase : "http://localhost:8080";
+            }
+        }
+        String gw = (method != null && "MOMO".equalsIgnoreCase(method)) ? "momo" : "vnpay";
+        return baseUrl + "/api/v1/payments/" + gw + "/return";
+    }
+
+    private String extractClientIp(HttpServletRequest req) {
+        String xf = req.getHeader("X-Forwarded-For");
+        if (xf != null && !xf.isBlank()) {
+            return xf.split(",")[0].trim();
+        }
+        String addr = req.getRemoteAddr();
+        return ("0:0:0:0:0:0:0:1".equals(addr) || "::1".equals(addr)) ? "127.0.0.1" : addr;
     }
 
     @Operation(summary = "Kiểm tra trạng thái thanh toán (Polling)")

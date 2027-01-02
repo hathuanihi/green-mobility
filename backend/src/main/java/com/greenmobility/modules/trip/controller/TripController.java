@@ -53,6 +53,16 @@ public class TripController {
         return ResponseEntity.ok(ApiResponse.ok(currentTrip));
     }
 
+    @Operation(summary = "Lịch sử chuyến đi của khách hàng", description = "Lấy danh sách các chuyến đi của khách hàng sắp xếp mới nhất đến cũ nhất")
+    @GetMapping("/history")
+    public ResponseEntity<ApiResponse<java.util.List<TripResponseDto>>> getCustomerTripHistory(
+            @AuthenticationPrincipal UserPrincipal currentUser,
+            @RequestParam(defaultValue = "50") int limit) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                "Lấy lịch sử chuyến đi thành công",
+                tripService.getCustomerTripHistory(currentUser.getId(), limit)));
+    }
+
     @Operation(summary = "Xem chi tiết chuyến xe", description = "Tra cứu thông tin trạng thái, lộ trình, cước phí và tài xế theo ID chuyến đi")
     @GetMapping("/{tripId}")
     public ResponseEntity<ApiResponse<TripResponseDto>> getTripDetails(

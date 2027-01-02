@@ -5,10 +5,12 @@ import com.greenmobility.common.security.UserPrincipal;
 import com.greenmobility.modules.payment.dto.TopupDtos;
 import com.greenmobility.modules.payment.dto.WalletDtos;
 import com.greenmobility.common.platform.service.IdempotencyService;
+import com.greenmobility.modules.payment.gateway.GatewayProperties;
 import com.greenmobility.modules.payment.service.TopupService;
 import com.greenmobility.modules.payment.service.WalletService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -26,13 +28,16 @@ public class WalletController {
     private final WalletService walletService;
     private final TopupService topupService;
     private final IdempotencyService idempotencyService;
+    private final GatewayProperties gatewayProperties;
 
     public WalletController(WalletService walletService,
                             TopupService topupService,
-                            IdempotencyService idempotencyService) {
+                            IdempotencyService idempotencyService,
+                            GatewayProperties gatewayProperties) {
         this.walletService = walletService;
         this.topupService = topupService;
         this.idempotencyService = idempotencyService;
+        this.gatewayProperties = gatewayProperties;
     }
 
     @Operation(summary = "Lấy thông tin số dư Ví Xanh")
@@ -59,11 +64,15 @@ public class WalletController {
     }
 
     @Operation(summary = "Tạo yêu cầu nạp tiền vào Ví Xanh")
-    @PostMapping("/topups")
+    @PostMapping({"/topups", "/topup"})
     public ResponseEntity<ApiResponse<TopupDtos.TopupResponse>> createTopup(
             @AuthenticationPrincipal UserPrincipal currentUser,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
-            @RequestBody TopupDtos.CreateTopupRequest request) {
+            @RequestBody TopupDtos.CreateTopupRequest request,
+            HttpServletRequest httpRequest) {
+
+        String clientIp = extractClientIp(httpRequest);
+        String returnUrl = resolveReturnUrl(httpRequest, request.gateway());
 
         return idempotencyService.executeWithIdempotency(
                 idempotencyKey,
@@ -75,12 +84,40 @@ public class WalletController {
                     TopupDtos.TopupResponse response = topupService.createTopup(
                             currentUser.getId(),
                             request.amountVnd(),
-                            request.gateway()
+                            request.gateway(),
+                            clientIp,
+                            returnUrl
                     );
                     return ResponseEntity.status(HttpStatus.CREATED)
                             .body(ApiResponse.ok("Tạo yêu cầu nạp tiền thành công", response));
                 }
         );
+    }
+
+    private String resolveReturnUrl(HttpServletRequest req, String gateway) {
+        String configuredBase = gatewayProperties.getPublicBaseUrl();
+        String baseUrl;
+        if (configuredBase != null && configuredBase.startsWith("https://") && !configuredBase.contains("replace_with")) {
+            baseUrl = configuredBase;
+        } else {
+            String host = req.getHeader("Host");
+            if (host != null && !host.isBlank()) {
+                baseUrl = req.getScheme() + "://" + host;
+            } else {
+                baseUrl = configuredBase != null ? configuredBase : "http://localhost:8080";
+            }
+        }
+        String gw = (gateway != null && "MOMO".equalsIgnoreCase(gateway)) ? "momo" : "vnpay";
+        return baseUrl + "/api/v1/payments/" + gw + "/return";
+    }
+
+    private String extractClientIp(HttpServletRequest req) {
+        String xf = req.getHeader("X-Forwarded-For");
+        if (xf != null && !xf.isBlank()) {
+            return xf.split(",")[0].trim();
+        }
+        String addr = req.getRemoteAddr();
+        return ("0:0:0:0:0:0:0:1".equals(addr) || "::1".equals(addr)) ? "127.0.0.1" : addr;
     }
 
     @Operation(summary = "Kiểm tra trạng thái nạp tiền")

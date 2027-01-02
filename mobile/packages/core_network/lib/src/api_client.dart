@@ -34,6 +34,7 @@ class ApiClient {
   }
 
   static const String _envBaseUrl = String.fromEnvironment('API_BASE_URL');
+  static const String _envWebBaseUrl = String.fromEnvironment('WEB_BASE_URL');
 
   static String get defaultBaseUrl {
     if (_envBaseUrl.isNotEmpty) {
@@ -61,6 +62,21 @@ class ApiClient {
       return '${base.replaceFirst('https://', 'wss://')}/ws-native';
     }
     return '${base.replaceFirst('http://', 'ws://')}/ws-native';
+  }
+
+  /// Base URL của cổng Web (ưu tiên WEB_BASE_URL; mặc định dùng cùng host với API ở cổng 3000)
+  static String get defaultWebBaseUrl {
+    if (_envWebBaseUrl.isNotEmpty) {
+      return _envWebBaseUrl.endsWith('/')
+          ? _envWebBaseUrl.substring(0, _envWebBaseUrl.length - 1)
+          : _envWebBaseUrl;
+    }
+    final apiUri = Uri.tryParse(defaultBaseUrl);
+    if (apiUri != null && apiUri.hasScheme && apiUri.host.isNotEmpty) {
+      final host = apiUri.host == '127.0.0.1' ? 'localhost' : apiUri.host;
+      return '${apiUri.scheme}://$host:3000';
+    }
+    return 'http://localhost:3000';
   }
 
   /// Trích xuất thông báo lỗi gọn, sạch từ bất kỳ exception nào.

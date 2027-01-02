@@ -45,6 +45,32 @@ class TripApi {
     return null;
   }
 
+  /// Lấy lịch sử chuyến đi của khách hàng (mới nhất -> cũ nhất)
+  Future<List<TripModel>> getCustomerTripHistory({int limit = 50}) async {
+    final response = await apiClient.dio.get(
+      '/trips/history',
+      queryParameters: {'limit': limit},
+    );
+    final raw = response.data is Map<String, dynamic> ? response.data['data'] : null;
+    if (raw is List) {
+      return raw.whereType<Map<String, dynamic>>().map(TripModel.fromJson).toList();
+    }
+    return const [];
+  }
+
+  /// Lấy lịch sử chuyến đi của tài xế (mới nhất -> cũ nhất)
+  Future<List<TripModel>> getDriverTripHistory({int limit = 50}) async {
+    final response = await apiClient.dio.get(
+      '/driver/trips/history',
+      queryParameters: {'limit': limit},
+    );
+    final raw = response.data is Map<String, dynamic> ? response.data['data'] : null;
+    if (raw is List) {
+      return raw.whereType<Map<String, dynamic>>().map(TripModel.fromJson).toList();
+    }
+    return const [];
+  }
+
   /// Tra cứu thông tin chi tiết và tiến trình chuyến đi
   Future<TripModel> getTripDetails(String tripId) async {
     final response = await apiClient.dio.get('/trips/$tripId');
@@ -117,6 +143,62 @@ class TripApi {
   /// Thu hồi liên kết chia sẻ hành trình
   Future<void> revokeShareLink(String tripId) async {
     await apiClient.dio.delete('/trips/$tripId/share');
+  }
+
+  /// Lấy danh sách chiến dịch khuyến mãi nền tảng đang hoạt động
+  Future<List<PublicPromoModel>> getActivePromos({String? vehicleType}) async {
+    final response = await apiClient.dio.get(
+      '/pricing/promos/active',
+      queryParameters: {
+        if (vehicleType != null && vehicleType.isNotEmpty) 'vehicleType': vehicleType,
+      },
+    );
+    final raw = response.data is Map<String, dynamic> ? response.data['data'] : null;
+    if (raw is List) {
+      return raw
+          .whereType<Map<String, dynamic>>()
+          .map(PublicPromoModel.fromJson)
+          .toList();
+    }
+    return const [];
+  }
+}
+
+class PublicPromoModel {
+  final String code;
+  final String title;
+  final String? description;
+  final String discountType;
+  final double discountValue;
+  final double? maxDiscountVnd;
+  final double minFareVnd;
+  final int remainingUses;
+
+  const PublicPromoModel({
+    required this.code,
+    required this.title,
+    this.description,
+    required this.discountType,
+    required this.discountValue,
+    this.maxDiscountVnd,
+    required this.minFareVnd,
+    required this.remainingUses,
+  });
+
+  factory PublicPromoModel.fromJson(Map<String, dynamic> json) {
+    double toDouble(dynamic v) => v is num ? v.toDouble() : double.tryParse(v?.toString() ?? '') ?? 0.0;
+    return PublicPromoModel(
+      code: (json['code'] ?? '').toString(),
+      title: (json['title'] ?? '').toString(),
+      description: json['description']?.toString(),
+      discountType: (json['discountType'] ?? 'FIXED_VND').toString(),
+      discountValue: toDouble(json['discountValue']),
+      maxDiscountVnd: json['maxDiscountVnd'] != null ? toDouble(json['maxDiscountVnd']) : null,
+      minFareVnd: toDouble(json['minFareVnd']),
+      remainingUses: (json['remainingUses'] is num)
+          ? (json['remainingUses'] as num).toInt()
+          : int.tryParse(json['remainingUses']?.toString() ?? '0') ?? 0,
+    );
   }
 }
 

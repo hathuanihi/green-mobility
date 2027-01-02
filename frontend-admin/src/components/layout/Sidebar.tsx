@@ -61,51 +61,51 @@ export default function Sidebar() {
 
 
   return (
-    <aside className="w-64 border-r border-slate-800 bg-slate-900/60 backdrop-blur-md p-6 flex flex-col justify-between shrink-0 h-screen sticky top-0">
-      <div>
-        {/* Brand Logo */}
-        <Link href="/" className="flex items-center gap-3 mb-8 group">
-          <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 group-hover:scale-105 transition">
+    <aside className="w-64 border-r border-slate-800 bg-slate-900/60 backdrop-blur-md flex flex-col shrink-0 h-screen sticky top-0 overflow-hidden">
+      {/* Brand Logo (pinned top) */}
+      <div className="px-5 pt-5 pb-4 shrink-0">
+        <Link href="/" className="flex items-center gap-3 group">
+          <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 group-hover:scale-105 transition shrink-0">
             <Leaf className="w-6 h-6" />
           </div>
-          <div>
-            <h1 className="font-bold text-lg leading-tight text-white tracking-tight">
+          <div className="min-w-0">
+            <h1 className="font-bold text-lg leading-tight text-white tracking-tight truncate">
               Green Mobility
             </h1>
             <p className="text-xs text-emerald-400 font-medium">Admin Portal 1.0</p>
           </div>
         </Link>
-
-        {/* Navigation */}
-        <nav className="space-y-1.5 text-sm">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = isActive(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl font-medium transition ${
-                  active
-                    ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shadow-sm shadow-emerald-950"
-                    : "text-slate-400 hover:text-slate-100 hover:bg-slate-800/60"
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <Icon className={`w-4 h-4 ${active ? "text-emerald-400" : "text-slate-400"}`} />
-                  <span>{item.label}</span>
-                </div>
-                {active && <ChevronRight className="w-4 h-4 text-emerald-400" />}
-              </Link>
-            );
-          })}
-        </nav>
       </div>
 
-      {/* User Info & Logout */}
-      <div className="pt-4 border-t border-slate-800 space-y-3">
+      {/* Scrollable Navigation */}
+      <nav className="flex-1 min-h-0 overflow-y-auto px-4 pb-3 space-y-1 text-sm">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const active = isActive(item.href);
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl font-medium transition ${
+                active
+                  ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shadow-sm shadow-emerald-950"
+                  : "text-slate-400 hover:text-slate-100 hover:bg-slate-800/60"
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <Icon className={`w-4 h-4 shrink-0 ${active ? "text-emerald-400" : "text-slate-400"}`} />
+                <span className="truncate">{item.label}</span>
+              </div>
+              {active && <ChevronRight className="w-4 h-4 shrink-0 text-emerald-400" />}
+            </Link>
+          );
+        })}
+      </nav>
+
+      {/* User Info & Logout (pinned bottom — always visible) */}
+      <div className="px-5 py-4 border-t border-slate-800 bg-slate-900/80 space-y-3 shrink-0">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-xs font-bold text-emerald-400">
+          <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-xs font-bold text-emerald-400 shrink-0">
             {user?.fullName ? user.fullName.substring(0, 2).toUpperCase() : "AD"}
           </div>
           <div className="flex-1 min-w-0">
@@ -127,7 +127,7 @@ export default function Sidebar() {
           onClick={logout}
           className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition border border-transparent hover:border-rose-500/20"
         >
-          <LogOut className="w-3.5 h-3.5" />
+          <LogOut className="w-3.5 h-3.5 shrink-0" />
           <span>Đăng xuất hệ thống</span>
         </button>
       </div>

@@ -385,4 +385,14 @@ public class DriverTripController {
                                 String.format("Đã đồng bộ %d điểm GPS thành công", savedCount),
                                 result));
         }
+
+        @Operation(summary = "Lịch sử chuyến đi của tài xế", description = "Lấy danh sách các chuyến xe của tài xế sắp xếp từ gần nhất đến xa nhất")
+        @GetMapping("/trips/history")
+        public ResponseEntity<ApiResponse<List<TripResponseDto>>> getDriverTripHistory(
+                        @AuthenticationPrincipal UserPrincipal currentUser,
+                        @RequestParam(defaultValue = "50") int limit) {
+                return ResponseEntity.ok(ApiResponse.ok(
+                                "Lấy lịch sử chuyến đi của tài xế thành công",
+                                tripService.getDriverTripHistory(currentUser.getId(), limit)));
+        }
 }

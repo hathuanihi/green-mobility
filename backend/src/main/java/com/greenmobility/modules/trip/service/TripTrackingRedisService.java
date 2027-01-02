@@ -108,11 +108,16 @@ public class TripTrackingRedisService {
      * Shared across iPhone Simulator and physical iPhone for consistent demo coordinates.
      */
     public void saveCustomerLatestLocation(UUID customerId, double lat, double lng) {
+        saveCustomerLatestLocation(customerId, lat, lng, "GPS");
+    }
+
+    public void saveCustomerLatestLocation(UUID customerId, double lat, double lng, String source) {
         if (customerId == null) return;
         String key = CUSTOMER_LOCATION_KEY_PREFIX + customerId;
         Map<String, String> fields = new HashMap<>();
         fields.put("lat", String.valueOf(lat));
         fields.put("lng", String.valueOf(lng));
+        fields.put("source", source != null ? source : "GPS");
         fields.put("updatedAt", String.valueOf(System.currentTimeMillis()));
         redisTemplate.opsForHash().putAll(key, fields);
         redisTemplate.expire(key, DRIVER_LOCATION_TTL);

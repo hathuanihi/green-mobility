@@ -9,6 +9,7 @@ import {
   ShieldAlert,
   UserCheck,
   Wallet,
+  Scale,
   Sparkles,
   X,
 } from "lucide-react";
@@ -74,13 +75,13 @@ export default function NotificationCenter() {
     if (perm === "granted") {
       showToast("Đã bật thông báo hệ thống trên Chrome / macOS!", "success");
       new window.Notification("Green Mobility Admin", {
-        body: "Thông báo thời gian thực (Gian lận GPS, KYC, Rút tiền) đã được kích hoạt!",
+        body: "Thông báo thời gian thực (Gian lận GPS, Khiếu nại, KYC, Rút tiền) đã được kích hoạt!",
       });
     }
   };
 
   const triggerOsNotification = (n: NotificationItem) => {
-    const isUrgent = n.type.includes("FRAUD");
+    const isUrgent = n.type.includes("FRAUD") || n.type.includes("DISPUTE");
     showToast(`${n.title}: ${n.body}`, isUrgent ? "warning" : "info");
 
     if (
@@ -144,6 +145,8 @@ export default function NotificationCenter() {
   const navigateForType = (type: string) => {
     if (type.includes("FRAUD")) {
       router.push("/fraud-monitor");
+    } else if (type.includes("DISPUTE")) {
+      router.push("/disputes");
     } else if (type.includes("KYC")) {
       router.push("/drivers");
     } else if (type.includes("WITHDRAWAL")) {
@@ -159,7 +162,7 @@ export default function NotificationCenter() {
         await apiClient.patch(`/notifications/${n.id}/read`);
         setItems((prev) => prev.map((it) => (it.id === n.id ? { ...it, read: true } : it)));
         setUnreadCount((c) => Math.max(0, c - 1));
-      } catch {}
+      } catch { }
     }
     setOpen(false);
     navigateForType(n.type);
@@ -170,12 +173,15 @@ export default function NotificationCenter() {
       await apiClient.patch("/notifications/read-all");
       setItems((prev) => prev.map((it) => ({ ...it, read: true })));
       setUnreadCount(0);
-    } catch {}
+    } catch { }
   };
 
   const renderIcon = (type: string) => {
     if (type.includes("FRAUD")) {
       return <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />;
+    }
+    if (type.includes("DISPUTE")) {
+      return <Scale className="w-4 h-4 text-purple-400 shrink-0" />;
     }
     if (type.includes("KYC")) {
       return <UserCheck className="w-4 h-4 text-emerald-400 shrink-0" />;
@@ -211,9 +217,6 @@ export default function NotificationCenter() {
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="font-bold text-sm text-white">Thông báo Điều hành</h3>
-                <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-mono text-emerald-300">
-                  {deliveryMode === "FCM_AND_STOMP" ? "FCM Live" : "Hybrid • FCM Ready"}
-                </span>
               </div>
               <p className="text-[11px] text-slate-400 mt-0.5">
                 {unreadCount > 0 ? `${unreadCount} thông báo chưa đọc` : "Đã xem tất cả thông báo"}
@@ -255,16 +258,15 @@ export default function NotificationCenter() {
           <div className="max-h-96 overflow-y-auto divide-y divide-slate-800/80">
             {items.length === 0 ? (
               <div className="py-10 px-4 text-center text-xs text-slate-500">
-                Chưa có thông báo nào. Cảnh báo gian lận GPS, hồ sơ KYC hoặc rút tiền mới sẽ hiện ngay tại đây!
+                Chưa có thông báo nào. Cảnh báo gian lận GPS, khiếu nại, hồ sơ KYC hoặc rút tiền mới sẽ hiện ngay tại đây!
               </div>
             ) : (
               items.map((n) => (
                 <button
                   key={n.id}
                   onClick={() => handleItemClick(n)}
-                  className={`w-full text-left px-4 py-3 hover:bg-slate-800/60 transition flex items-start gap-3 ${
-                    !n.read ? "bg-emerald-500/5" : ""
-                  }`}
+                  className={`w-full text-left px-4 py-3 hover:bg-slate-800/60 transition flex items-start gap-3 ${!n.read ? "bg-emerald-500/5" : ""
+                    }`}
                 >
                   <div className="mt-0.5 w-8 h-8 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center shrink-0">
                     {renderIcon(n.type)}

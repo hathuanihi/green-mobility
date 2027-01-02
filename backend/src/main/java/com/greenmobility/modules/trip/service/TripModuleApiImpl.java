@@ -7,6 +7,7 @@ import com.greenmobility.modules.trip.api.TripSnapshotDto;
 import com.greenmobility.modules.trip.entity.PaymentStatus;
 import com.greenmobility.modules.trip.entity.Trip;
 import com.greenmobility.modules.trip.repository.TripRepository;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,10 +20,14 @@ public class TripModuleApiImpl implements TripModuleApi {
 
     private final TripRepository tripRepository;
     private final DriverProfileRepository driverProfileRepository;
+    private final TripService tripService;
 
-    public TripModuleApiImpl(TripRepository tripRepository, DriverProfileRepository driverProfileRepository) {
+    public TripModuleApiImpl(TripRepository tripRepository,
+                             DriverProfileRepository driverProfileRepository,
+                             @Lazy TripService tripService) {
         this.tripRepository = tripRepository;
         this.driverProfileRepository = driverProfileRepository;
+        this.tripService = tripService;
     }
 
     @Override
@@ -58,6 +63,12 @@ public class TripModuleApiImpl implements TripModuleApi {
             trip.setLoyaltyPointsEarned(ecoPoints);
             tripRepository.save(trip);
         });
+    }
+
+    @Override
+    @Transactional
+    public void startMatchingAfterPrepayment(UUID tripId) {
+        tripService.startMatchingAfterPrepayment(tripId);
     }
 
     private TripSnapshotDto mapToSnapshot(Trip trip) {

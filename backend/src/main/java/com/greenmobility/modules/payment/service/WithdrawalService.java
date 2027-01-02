@@ -86,6 +86,21 @@ public class WithdrawalService {
     public WithdrawalDtos.WithdrawalResponse requestWithdrawal(UUID driverUserId, long amountVnd,
                                                               String bankCode, String accountNo,
                                                               String accountHolder) {
+        if (bankCode == null || bankCode.isBlank()) {
+            throw new PaymentBusinessException(HttpStatus.BAD_REQUEST, "WITHDRAWAL_INVALID_BANK",
+                    "Vui lòng chọn ngân hàng nhận tiền");
+        }
+        if (accountNo == null || accountNo.trim().length() < 6) {
+            throw new PaymentBusinessException(HttpStatus.BAD_REQUEST, "WITHDRAWAL_INVALID_ACCOUNT",
+                    "Số tài khoản ngân hàng không hợp lệ (tối thiểu 6 chữ số)");
+        }
+        if (accountHolder == null || accountHolder.isBlank()) {
+            throw new PaymentBusinessException(HttpStatus.BAD_REQUEST, "WITHDRAWAL_INVALID_HOLDER",
+                    "Vui lòng nhập tên chủ tài khoản ngân hàng");
+        }
+        accountNo = accountNo.trim();
+        accountHolder = accountHolder.trim();
+
         if (driverPublicService != null) {
             Optional<String> kycStatus = driverPublicService.getKycStatusByUserId(driverUserId);
             if (kycStatus.isEmpty() || !"APPROVED".equalsIgnoreCase(kycStatus.get())) {

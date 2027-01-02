@@ -15,4 +15,6 @@ public interface TripModuleApi {
     UUID getDriverUserId(UUID driverProfileId);
 
     void recordTripCarbonImpact(UUID tripId, BigDecimal co2SavedGrams, BigDecimal pccCredits, int ecoPoints);
+
+    default void startMatchingAfterPrepayment(UUID tripId) {}
 }
